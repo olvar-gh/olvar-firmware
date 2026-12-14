@@ -1,7 +1,10 @@
+import io
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
-from scripts.check_no_comments import findings, language
+from scripts.check_no_comments import findings, language, main
 
 
 class CommentChecks(unittest.TestCase):
@@ -19,6 +22,14 @@ auto raw = u8R"tag(" // not a comment
 auto value = 1'000;
 '''
         self.assertEqual(self.scan("pins.hpp", source), [])
+
+    def test_raw_prefix_must_start_a_token(self):
+        source = '#define SENSOR "SHT31"\nconst char *name = SENSOR"(" /* note */ ")";'
+        self.assertEqual(self.scan("sensor.cpp", source), [(2, "forbidden comment")])
+        for prefix in ("R", "u8R", "uR", "UR", "LR"):
+            with self.subTest(prefix=prefix):
+                literal = f'auto value = {prefix}"x(" /* data */ // )x";'
+                self.assertEqual(self.scan("sensor.cpp", literal), [])
 
     def test_c_and_cpp_report_each_comment_at_its_start(self):
         source = 'int n; /* a\n b */ /** c */\n"//" // d\n/\\\n/ e'
@@ -56,6 +67,27 @@ auto value = 1'000;
         self.assertEqual(self.scan("run.sh", line), [(1, "shebang")])
         self.assertEqual(self.scan("run.sh", "\n" + line), [(2, "forbidden comment")])
         self.assertEqual(self.scan("ci.yml", line), [(1, "forbidden comment")])
+
+    def test_tracked_scripts_without_recognized_extensions(self):
+        for name, line in (
+            ("tools/publish", "#!/usr/bin/env bash"),
+            ("scripts/build", "#!/usr/bin/env python3"),
+            ("tools/check.local", "#!/bin/sh -e"),
+            ("scripts/prepare", "#!/usr/local/bin/python3.12"),
+            ("scripts/run", "#!/usr/bin/env -S python3 -u"),
+        ):
+            with self.subTest(name=name):
+                source = line + "\n# note\n"
+                output = io.StringIO()
+                with (
+                    patch("subprocess.check_output", return_value=name.encode() + b"\0"),
+                    patch.object(Path, "read_text", return_value=source),
+                    redirect_stdout(output),
+                ):
+                    self.assertEqual(main(), 1)
+                self.assertEqual(output.getvalue().splitlines(), [
+                    f"{name}:1: shebang", f"{name}:2: forbidden comment",
+                ])
 
     def test_scoped_directives(self):
         for name, value in (

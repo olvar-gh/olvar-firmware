@@ -86,8 +86,12 @@ Both options default to zero (disabled).
 - `src/`: Arduino adapters (sensors, Wi-Fi, MQTT, NVS, serial console, LED) and the entry point.
 - `include/pins.h`: GPIO numbers, I2C addresses, telemetry interval.
 - `test/native/`: host tests (`pio test -e native`), run in CI.
-- `test/embedded/`: on-board tests (`pio test -e esp32dev`, needs the wired board). These link
-  `src/` (`test_build_src = yes`) to exercise the hardware adapters. The
+- `test/embedded/`: on-board tests for the hardware adapters. **Running the full suite erases
+  the board's saved device ID and MQTT settings.** `pio test -e esp32dev` uploads and runs
+  `test_settings_store`, which clears the `olvar` NVS namespace. Reflash the firmware and
+  [provision the board again](docs/PROVISIONING.md) afterwards. To compile without touching
+  the board, run `pio test -e esp32dev --without-uploading --without-testing`.
+  The tests link `src/` (`test_build_src = yes`) to exercise the adapters. The
   `#ifndef PIO_UNIT_TESTING` guard in `src/main.cpp` lets each test supply `setup()` and `loop()`.
 - `tools/sim_telemetry.sh`: MQTT telemetry simulator.
 

@@ -11,7 +11,8 @@ from pathlib import Path
 
 CPP_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".ino"}
 SHELL_SUFFIXES = {".sh", ".bash", ".zsh"}
-SHEBANG = re.compile(r"^#!/[^\n#]+(?:\n|$)")
+SHEBANG = re.compile(r"^#![ \t]*/[^\n#]+(?:\n|$)")
+SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh", "fish", "tcsh", "csh"}
 DIRECTIVES = {
     "cpp": (
         r"//\s*NOLINT\([\w.-]+(?:,\s*[\w.-]+)*\)",
@@ -25,7 +26,7 @@ DIRECTIVES = {
 }
 
 CPP_TOKEN = re.compile(
-    r'R"(?P<tag>[^\s()\\]{0,16})\(.*?\)(?P=tag)"'
+    r'\b(?:u8|[uUL])?R"(?P<tag>[^\s()\\]{0,16})\(.*?\)(?P=tag)"'
     r'|"(?:\\.|[^"\\\n])*"'
     r"|\b\d[\w']*"
     r"|'(?:\\.|[^'\\\n])*'"
@@ -70,6 +71,21 @@ def language(path):
     return None
 
 
+def script_language(source):
+    if not source.startswith("#!"):
+        return None
+    for word in source.partition("\n")[0][2:].split():
+        command = Path(word).name
+        if command == "env" or word.startswith("-") or "=" in word:
+            continue
+        if command in SHELLS:
+            return "shell"
+        if re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", command):
+            return "python"
+        break
+    return None
+
+
 def comments(kind, source):
     if kind == "cpp":
         yield from cpp_comments(source)
@@ -101,10 +117,11 @@ def main():
     for name in os.fsdecode(tracked).rstrip("\0").split("\0"):
         path = Path(name)
         kind = language(path)
-        if not kind:
-            continue
         try:
-            source = (root / path).read_text(encoding="utf-8-sig")
+            source = (root / path).read_text(encoding="utf-8-sig", errors="strict" if kind else "replace")
+            kind = kind or script_language(source)
+            if not kind:
+                continue
             for number, result in findings(kind, source):
                 print(f"{path}:{number}: {result}")
                 if result not in {"shebang", "directive"}:
