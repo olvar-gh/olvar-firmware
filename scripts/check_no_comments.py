@@ -4,15 +4,19 @@ import os
 import re
 import subprocess
 import tokenize
-from bisect import bisect_right
-from itertools import accumulate
+from bisect import bisect_left
 from pathlib import Path
 
 
 CPP_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".ino"}
-SHELL_SUFFIXES = {".sh", ".bash", ".zsh"}
 SHEBANG = re.compile(r"^#![ \t]*/[^\n#]+(?:\n|$)")
 SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh", "fish", "tcsh", "csh"}
+SHELL_SUFFIXES = {f".{shell}" for shell in SHELLS}
+SHELL_STARTUP_FILES = {f"{shell}rc" for shell in SHELLS} | {
+    "profile", "bash_profile", "bash_login", "bash_logout", "bash_aliases", "bash.bashrc",
+    "zprofile", "zshenv", "zlogin", "zlogout", "login", "logout", "csh.cshrc", "csh.login",
+    "csh.logout", "ksh.kshrc", "envrc",
+}
 DIRECTIVES = {
     "cpp": (
         r"//\s*NOLINT\([\w.-]+(?:,\s*[\w.-]+)*\)",
@@ -25,8 +29,9 @@ DIRECTIVES = {
     "shell": (r"#\s*shellcheck disable=SC\d{4}(?:,SC\d{4})*",),
 }
 
+CPP_LINE_SPLICE = re.compile(r"\\[ \t\v\f]*\n")
 CPP_TOKEN = re.compile(
-    r'\b(?:u8|[uUL])?R"(?P<tag>[^\s()\\]{0,16})\(.*?\)(?P=tag)"'
+    r'\b(?:u8|[uUL])?R"(?P<tag>[^\s()\\]{0,16})\('
     r'|"(?:\\.|[^"\\\n])*"'
     r"|\b\d[\w']*"
     r"|'(?:\\.|[^'\\\n])*'"
@@ -35,12 +40,36 @@ CPP_TOKEN = re.compile(
 )
 
 
+def splice_cpp_lines(source):
+    if not CPP_LINE_SPLICE.search(source):
+        return source, range(len(source))
+    lines = []
+    physical_offsets = []
+    start = 0
+    for line in io.StringIO(source):
+        kept = CPP_LINE_SPLICE.sub("", line)
+        lines.append(kept)
+        physical_offsets.extend(range(start, start + len(kept)))
+        start += len(line)
+    return "".join(lines), physical_offsets
+
+
 def cpp_comments(source):
-    lines = [line.removesuffix("\\\n") for line in source.splitlines(keepends=True)]
-    offsets = list(accumulate(map(len, lines)))
-    for match in CPP_TOKEN.finditer("".join(lines)):
-        if match["comment"]:
-            yield bisect_right(offsets, match.start()) + 1, match["comment"]
+    logical, physical_offsets = splice_cpp_lines(source)
+    position = 0
+    while match := CPP_TOKEN.search(logical, position):
+        position = match.end()
+        if match["tag"] is not None:
+            terminator = ')' + match["tag"] + '"'
+            body_start = physical_offsets[position - 1] + 1
+            end = source.find(terminator, body_start)
+            if end == -1:
+                line = source.count("\n", 0, body_start) + 1
+                raise SyntaxError(f"unterminated raw string on line {line}")
+            position = bisect_left(physical_offsets, end + len(terminator))
+        elif match["comment"]:
+            line = source.count("\n", 0, physical_offsets[match.start()]) + 1
+            yield line, match["comment"]
 
 
 def python_comments(source):
@@ -62,7 +91,7 @@ def language(path):
         return "cpp"
     if suffix in {".py", ".pyi"}:
         return "python"
-    if suffix in SHELL_SUFFIXES:
+    if suffix in SHELL_SUFFIXES or path.name.removeprefix(".") in SHELL_STARTUP_FILES:
         return "shell"
     if suffix in {".ini", ".yaml", ".yml", ".json"}:
         return suffix[1:]

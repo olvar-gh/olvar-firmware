@@ -11,6 +11,16 @@ class CommentChecks(unittest.TestCase):
     def scan(self, name, source):
         return list(findings(language(Path(name)), source))
 
+    def check_tracked(self, name, source):
+        output = io.StringIO()
+        with (
+            patch("subprocess.check_output", return_value=name.encode() + b"\0"),
+            patch.object(Path, "read_text", return_value=source),
+            redirect_stdout(output),
+        ):
+            status = main()
+        return status, output.getvalue().splitlines()
+
     def test_cpp_literals_and_preprocessor(self):
         source = r'''#pragma once
 #include <cstdint>
@@ -39,6 +49,27 @@ auto value = 1'000;
                     (1, "forbidden comment"), (2, "forbidden comment"),
                     (3, "forbidden comment"), (4, "forbidden comment"),
                 ])
+
+    def test_backslash_newline_is_literal_inside_raw_strings(self):
+        start = 'auto s = R"(x)\\\n'
+        for ending in (
+            '")"; // "note"',
+            '" \' )"; // it\'s hidden',
+            '" \' )"; /* note */ auto c = \'x\';',
+        ):
+            with self.subTest(ending=ending):
+                self.assertEqual(self.check_tracked("demo.cpp", start + ending),
+                                 (1, ["demo.cpp:2: forbidden comment"]))
+        self.assertEqual(self.check_tracked("demo.cpp", start + '" // data)";'), (0, []))
+
+    def test_splicing_resumes_after_a_tagged_raw_string(self):
+        source = 'auto s = u8R\\\n"tag(x)tag\\\n" // data)tag"; /\\\n* note */\n// more'
+        self.assertEqual(self.scan("demo.cpp", source), [
+            (3, "forbidden comment"), (5, "forbidden comment"),
+        ])
+
+    def test_gnu_splice_with_trailing_whitespace(self):
+        self.assertEqual(self.scan("demo.cpp", "int x; /\\  \n/ note"), [(1, "forbidden comment")])
 
     def test_python_uses_token_boundaries(self):
         source = 'value = """# one\n# two""" # three\n# four'
@@ -78,16 +109,22 @@ auto value = 1'000;
         ):
             with self.subTest(name=name):
                 source = line + "\n# note\n"
-                output = io.StringIO()
-                with (
-                    patch("subprocess.check_output", return_value=name.encode() + b"\0"),
-                    patch.object(Path, "read_text", return_value=source),
-                    redirect_stdout(output),
-                ):
-                    self.assertEqual(main(), 1)
-                self.assertEqual(output.getvalue().splitlines(), [
+                self.assertEqual(self.check_tracked(name, source), (1, [
                     f"{name}:1: shebang", f"{name}:2: forbidden comment",
-                ])
+                ]))
+
+    def test_sourced_shell_files_need_no_shebang(self):
+        for name in (
+            ".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".profile", ".kshrc",
+            ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".cshrc", ".tcshrc",
+            ".login", ".logout", ".bash_aliases", "bash.bashrc", "profile", "zshrc", "csh.login",
+            ".shrc", ".dashrc", ".ashrc", ".envrc", "setup.sh", "setup.bash", "setup.dash",
+            "setup.ash", "setup.ksh", "setup.zsh", "config.fish", "setup.tcsh", "setup.csh",
+        ):
+            with self.subTest(name=name):
+                path = f"tools/{name}"
+                self.assertEqual(self.check_tracked(path, "# setup note\nexport APP=olvar\n"),
+                                 (1, [f"{path}:1: forbidden comment"]))
 
     def test_scoped_directives(self):
         for name, value in (
