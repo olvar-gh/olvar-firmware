@@ -6,6 +6,14 @@
 
 namespace olvar {
 
+namespace {
+
+uint32_t nextSampleSlotAfter(uint32_t elapsedMs) {
+  return (elapsedMs / SoilCheck::kSampleEveryMs + 1) * SoilCheck::kSampleEveryMs;
+}
+
+}
+
 bool LineReader::push(char c) {
   bool afterCr = lastWasCr_;
   lastWasCr_ = (c == '\r');
@@ -41,9 +49,7 @@ bool SoilCheck::sampleDue(uint32_t nowMs) const {
 uint32_t SoilCheck::addSample(uint32_t nowMs, OptI raw) {
   if (!streaming()) return 0;
   uint32_t elapsed = nowMs - phaseStart_;
-  // Slots missed while loop() was busy are skipped rather than caught up, so every sample's
-  // timestamp is real and settleMs stays honest.
-  nextDueMs_ = (elapsed / kSampleEveryMs + 1) * kSampleEveryMs;
+  nextDueMs_ = nextSampleSlotAfter(elapsed);
   if (raw.ok && count_ < kMaxSamples) {
     values_[count_] = raw.v;
     at_[count_] = elapsed;
@@ -149,7 +155,7 @@ const char* soilVerdictAdvice(SoilVerdict v) {
   return "";
 }
 
-}  // namespace olvar
+}
 
 #ifdef ARDUINO
 
@@ -177,7 +183,7 @@ void printOptF(Stream& io, const char* key, OptF v, int decimals) {
   else io.printf(" %s=null", key);
 }
 
-}  // namespace
+}
 
 SerialCli::SerialCli(Stream& io, ClimateSensor& climate, Bh1750Sensor& bh, SoilSensor& soil,
                      CliHooks hooks)
@@ -273,8 +279,8 @@ void SerialCli::printRaw() {
   printOptF(io_, "humidity_pct", th.humidity_pct, 2);
   printOptF(io_, "lux", lux, 1);
   io_.printf(" (temp/humidity: %s)\n", climate_.name());
-  // Also while no sensor is found: the DHT11's failed reply says why.
-  if (climate_.kind() != ClimateSensor::Kind::Sht31) printDhtDiag();
+  const bool dht11MayBeFitted = climate_.kind() != ClimateSensor::Kind::Sht31;
+  if (dht11MayBeFitted) printDhtDiag();
 }
 
 void SerialCli::printDhtDiag() {
@@ -283,7 +289,7 @@ void SerialCli::printDhtDiag() {
     io_.println("dht11 not read yet");
     return;
   }
-  char buf[kDiagLen];
+  char buf[kDht11DiagLen];
   formatDht11Diag(d, buf, sizeof(buf));
   io_.printf("dht11 %s age_ms=%lu\n", buf, static_cast<unsigned long>(millis() - d.atMs));
 }
@@ -310,7 +316,7 @@ void SerialCli::handleDhtWatchLine(const char* line) {
 void SerialCli::stepDhtWatch() {
   TempHumidity r = climate_.read();
   uint32_t elapsed = watch_.add(millis(), r);
-  char buf[kDiagLen];
+  char buf[kDht11DiagLen];
   formatDht11Diag(climate_.dhtDiag(), buf, sizeof(buf));
   io_.printf("  %2lu s ", static_cast<unsigned long>(elapsed / 1000));
   printOptF(io_, "humidity_pct", r.humidity_pct, 1);
@@ -387,6 +393,6 @@ void SerialCli::reboot() {
   else ESP.restart();
 }
 
-}  // namespace olvar
+}
 
-#endif  // ARDUINO
+#endif

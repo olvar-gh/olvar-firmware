@@ -13,7 +13,7 @@ void copyIfSet(char (&dst)[N], const char* src) {
   if (src && src[0] && strlen(src) < N) strcpy(dst, src);
 }
 
-}  // namespace
+}
 
 Settings defaultSettings(const uint8_t mac[6]) {
   Settings s;
@@ -33,12 +33,8 @@ Settings defaultSettings(const uint8_t mac[6]) {
   return s;
 }
 
-// The four values cannot be written in one NVS operation, so save() writes them to the staged
-// keys first and then sets kKeyStaged, the single write that switches load() over to them. A
-// write that fails (or a power cut) before that switch leaves the old values in charge.
 bool SettingsStore::load(Settings& out, const Settings& defaults) {
   out = defaults;
-  // A read-only open fails with NOT_FOUND until the namespace is first written (fresh flash).
   if (!kv_.begin(kNamespace, true)) return false;
   const bool staged = kv_.getBool(kKeyStaged, false);
   const char* const* keys = staged ? kStagedKeys : kLiveKeys;
@@ -91,15 +87,10 @@ bool SettingsStore::save(const Settings& s, const char** err) {
     if (err) *err = "NVS could not be opened";
     return false;
   }
-  // A leftover switch from an interrupted save means the staged keys are the current settings:
-  // move them to the live keys before the staged keys are reused.
-  if (kv_.getBool(kKeyStaged, false)) {
-    Settings current;
-    if (!readSet(kStagedKeys, current) || !writeSet(kLiveKeys, current) || !kv_.remove(kKeyStaged)) {
-      kv_.end();
-      if (err) *err = "NVS write failed";
-      return false;
-    }
+  if (!finishInterruptedSave()) {
+    kv_.end();
+    if (err) *err = "NVS write failed";
+    return false;
   }
   if (!writeSet(kStagedKeys, s) || !kv_.putBool(kKeyStaged, true)) {
     kv_.remove(kKeyStaged);
@@ -108,11 +99,19 @@ bool SettingsStore::save(const Settings& s, const char** err) {
     if (err) *err = "NVS write failed";
     return false;
   }
-  // The new settings are committed. If copying them to the live keys fails, load() keeps
-  // reading the staged ones and the next save() finishes the move.
-  if (writeSet(kLiveKeys, s) && kv_.remove(kKeyStaged)) removeStaged();
+  promoteToLive(s);
   kv_.end();
   return true;
+}
+
+bool SettingsStore::finishInterruptedSave() {
+  if (!kv_.getBool(kKeyStaged, false)) return true;
+  Settings current;
+  return readSet(kStagedKeys, current) && writeSet(kLiveKeys, current) && kv_.remove(kKeyStaged);
+}
+
+void SettingsStore::promoteToLive(const Settings& s) {
+  if (writeSet(kLiveKeys, s) && kv_.remove(kKeyStaged)) removeStaged();
 }
 
 bool SettingsStore::clear() {
@@ -155,16 +154,15 @@ bool SettingsStore::setPortalRequested(bool on) {
 
 #ifdef ARDUINO
 bool NvsKvStore::getString(const char* key, char* out, size_t cap) {
-  // Preferences logs an error for every missing key; check first to keep the boot log clean.
   if (!prefs_.isKey(key)) return false;
   return prefs_.getString(key, out, cap) > 0;
 }
 
 bool NvsKvStore::putString(const char* key, const char* value) {
-  // Preferences returns strlen(value), so an empty string would look like a failure.
-  if (!value[0]) return prefs_.putString(key, value) == 0 && prefs_.isKey(key);
-  return prefs_.putString(key, value) == strlen(value);
+  const size_t written = prefs_.putString(key, value);
+  if (written != strlen(value)) return false;
+  return value[0] != '\0' || prefs_.isKey(key);
 }
 #endif
 
-}  // namespace olvar
+}

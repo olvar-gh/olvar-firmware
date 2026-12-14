@@ -1,4 +1,3 @@
-// The helpers above the ARDUINO guard are pure C++ so the native tests can cover them.
 #pragma once
 
 #include <stdint.h>
@@ -10,8 +9,6 @@
 
 namespace olvar {
 
-// A (re)connect sends a reading after kFirstDelayMs instead of waiting out the interval, so the
-// gateway sees fresh data within seconds of the device coming back.
 class TelemetrySchedule {
  public:
   static constexpr uint32_t kFirstDelayMs = 2000;
@@ -23,12 +20,13 @@ class TelemetrySchedule {
     wasConnected_ = mqttConnected;
     if (static_cast<int32_t>(nowMs - next_) < 0) return false;
     next_ += periodMs_;
-    // After a stall longer than one period, skip the missed slots rather than firing in a burst.
-    if (static_cast<int32_t>(nowMs - next_) >= 0) next_ = nowMs + periodMs_;
+    if (static_cast<int32_t>(nowMs - next_) >= 0) skipMissedSlots(nowMs);
     return true;
   }
 
  private:
+  void skipMissedSlots(uint32_t nowMs) { next_ = nowMs + periodMs_; }
+
   uint32_t periodMs_;
   uint32_t next_;
   bool wasConnected_ = false;
@@ -48,7 +46,7 @@ inline const char* mqttStateName(MqttSession::State s) {
   return "unknown";
 }
 
-}  // namespace olvar
+}
 
 #ifdef ARDUINO
 
@@ -76,7 +74,6 @@ class App {
   void sendTelemetry();
   void fillStatus(CliStatus& s);
   void recover();
-  // Copies the links' state into the RTC reason record.
   void updateLinkRecord();
   void printLinkRecord(const LinkRecord& r, const char* indent, char* out, size_t cap);
   [[noreturn]] void restart(RestartCause cause);
@@ -96,18 +93,15 @@ class App {
   LinkRecovery recovery_;
   uint32_t wifiUps_ = 0;
   uint32_t recordAtMs_ = 0;
-  // What the boot before this one left in RTC memory.
-  LinkRecord prevRecord_ = {};
-  bool prevRecordValid_ = false;
-  // `status` output of the reason records; long, so not on the stack.
-  char linkText_[1200] = {};
-  // A due message waits here until sendAtMs_ while a DHT11 converts a fresh sample (~2 s).
-  bool sendPending_ = false;
-  uint32_t sendAtMs_ = 0;
+  LinkRecord previousBootRecord_ = {};
+  bool previousBootRecordValid_ = false;
+  char linkStatusText_[1200] = {};
+  bool telemetryAwaitsFreshSample_ = false;
+  uint32_t freshSampleAtMs_ = 0;
   Settings settings_;
   char bootId_[9] = {};
 };
 
-}  // namespace olvar
+}
 
-#endif  // ARDUINO
+#endif

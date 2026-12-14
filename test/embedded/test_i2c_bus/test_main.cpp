@@ -1,6 +1,3 @@
-// On-board tests for the shared I2C bus. Needs BH1750 @ 0x23 wired; the SHT31 (0x44/0x45) is
-// optional because a DHT11 on GPIO4 can stand in for it (docs/WIRING.md).
-// Run: pio test -e esp32dev -f embedded/test_i2c_bus
 #include <Arduino.h>
 #include <unity.h>
 
@@ -9,6 +6,8 @@
 using olvar::I2cBus;
 
 static I2cBus bus;
+static constexpr uint8_t kAddressUnusedOnTheOlvarBus = 0x77;
+static constexpr uint32_t kSerialMonitorAttachMs = 2000;
 
 void setUp() {}
 void tearDown() {}
@@ -43,7 +42,6 @@ void test_recovery_after_three_consecutive_failures() {
   bus.reportResult(false);
   TEST_ASSERT_EQUAL_UINT32(before + 1, bus.recoveries());
   TEST_ASSERT_EQUAL_UINT8(0, bus.consecutiveFailures());
-  // The bus must work again after recovery.
   TEST_ASSERT_TRUE(bus.probe(olvar::pins::kBh1750Addr));
   TEST_ASSERT_EQUAL_UINT32(100000, bus.wire().getClock());
 }
@@ -60,11 +58,11 @@ void test_success_resets_failure_count() {
 }
 
 void test_absent_address_does_not_ack() {
-  TEST_ASSERT_FALSE(bus.probe(0x77));  // nothing on the Olvar bus uses 0x77
+  TEST_ASSERT_FALSE(bus.probe(kAddressUnusedOnTheOlvarBus));
 }
 
 void setup() {
-  delay(2000);  // let the serial monitor attach
+  delay(kSerialMonitorAttachMs);
   UNITY_BEGIN();
   TEST_ASSERT_TRUE(bus.begin());
   RUN_TEST(test_bus_runs_at_100khz);

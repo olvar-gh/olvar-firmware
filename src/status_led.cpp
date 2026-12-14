@@ -28,6 +28,6 @@ void StatusLed::write(bool on) {
   digitalWrite(pin_, on == activeHigh_ ? HIGH : LOW);
 }
 
-}  // namespace olvar
+}
 
-#endif  // ARDUINO
+#endif

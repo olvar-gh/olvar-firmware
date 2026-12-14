@@ -1,7 +1,5 @@
 #include "soil_sensor.h"
 
-// trimmedMean() comes from lib/olvar_core/src/adc_filter.*. The private copy below keeps the
-// adapter building on its own when that header isn't on the include path.
 #if __has_include("adc_filter.h")
 #include "adc_filter.h"
 #else
@@ -15,7 +13,7 @@ int32_t trimmedMean(int32_t* samples, size_t n, size_t trimEachSide) {
   for (size_t i = trimEachSide; i < n - trimEachSide; ++i) sum += samples[i];
   return static_cast<int32_t>(sum / static_cast<int64_t>(n - 2 * trimEachSide));
 }
-}  // namespace
+}
 #endif
 
 namespace olvar {
@@ -23,7 +21,7 @@ namespace olvar {
 SoilSensor::SoilSensor(uint8_t pin) : pin_(pin) {}
 
 void SoilSensor::begin() {
-  analogReadResolution(12);
+  analogReadResolution(kResolutionBits);
   analogSetPinAttenuation(pin_, ADC_11db);
 }
 
@@ -36,9 +34,9 @@ OptI SoilSensor::sampleRaw() {
     samples[i] = analogRead(pin_);
   }
   int32_t raw = trimmedMean(samples, kSamples, kTrimEachSide);
-  if (raw < 0 || raw > 4095) return r;
+  if (raw < 0 || raw > kMaxRaw) return r;
   r = {true, raw};
   return r;
 }
 
-}  // namespace olvar
+}

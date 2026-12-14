@@ -15,13 +15,12 @@ namespace {
 constexpr uint32_t kIntervalMs = OLVAR_INTERVAL_S * 1000UL;
 constexpr uint32_t kRecordEveryMs = 1000;
 
-// The ladder counts from the last acked telemetry, so it assumes a reading every interval.
 static_assert(kIntervalMs + MqttSession::kAckTimeoutMs < LinkRecovery::kWifiResetMs,
               "the Wi-Fi reset would fire between two healthy readings");
 
-// Kept by a software restart, panic or watchdog reset; random after power-up (the checksum
-// tells). Written by this boot, read by the next.
 RTC_NOINIT_ATTR LinkRecord rtcRecord;
+
+uint32_t randomFromRunningRadio() { return esp_random(); }
 
 const char* resetReasonName(uint8_t r) {
   switch (static_cast<esp_reset_reason_t>(r)) {
@@ -59,7 +58,7 @@ const char* wifiStatusName(uint8_t s) {
   }
 }
 
-}  // namespace
+}
 
 App::App()
     : climate_(bus_),
@@ -77,14 +76,14 @@ void App::setup() {
   Serial.printf("\nolvar-firmware %s\n", OLVAR_FW_VERSION);
   led_.begin();
 
-  prevRecordValid_ = linkRecordValid(rtcRecord);
-  if (prevRecordValid_) prevRecord_ = rtcRecord;
-  rtcRecord = newBootRecord(prevRecordValid_ ? &prevRecord_ : nullptr, esp_reset_reason());
+  previousBootRecordValid_ = linkRecordValid(rtcRecord);
+  if (previousBootRecordValid_) previousBootRecord_ = rtcRecord;
+  rtcRecord = newBootRecord(previousBootRecordValid_ ? &previousBootRecord_ : nullptr, esp_reset_reason());
   Serial.printf("reset reason %s\n", resetReasonName(rtcRecord.resetReason));
-  if (prevRecordValid_) {
+  if (previousBootRecordValid_) {
     Serial.println("previous boot (see BRINGUP.md, 'Reading the link record'):");
-    printLinkRecord(prevRecord_, "  ", linkText_, sizeof linkText_);
-    Serial.print(linkText_);
+    printLinkRecord(previousBootRecord_, "  ", linkStatusText_, sizeof linkStatusText_);
+    Serial.print(linkStatusText_);
   }
 
   uint8_t mac[6];
@@ -92,9 +91,7 @@ void App::setup() {
   store_.load(settings_, defaultSettings(mac));
   Serial.printf("device_id %s\n", settings_.device_id);
 
-  // Provisioning's credential check starts the STA interface, which only picks up a hostname
-  // set before it starts.
-  WiFi.setHostname(settings_.device_id);
+  setHostnameBeforeStationStarts(settings_.device_id);
   {
     auto* portal = new Provisioning(store_);
     if (portal->needed(settings_)) portal->run(settings_);
@@ -113,8 +110,7 @@ void App::setup() {
   button_.begin();
 
   wifi_.begin(settings_.device_id);
-  // esp_random() only draws on hardware entropy once the radio is running.
-  bootIdFromRandom(esp_random(), bootId_);
+  bootIdFromRandom(randomFromRunningRadio(), bootId_);
   Serial.printf("boot_id %s\n", bootId_);
 
   const uint32_t remembered = store_.brokerIp(settings_.mqtt_host);
@@ -148,9 +144,10 @@ void App::loop() {
   }
 
   wifi_.loop();
-  if (wifi_.ups() != wifiUps_) {
-    // Wi-Fi came back (or up for the first time): the mDNS responder starts over with it.
-    if (wifiUps_ != 0) mqtt_.networkChanged();
+  const bool wifiCameUp = wifi_.ups() != wifiUps_;
+  if (wifiCameUp) {
+    const bool wifiCameBack = wifiUps_ != 0;
+    if (wifiCameBack) mqtt_.networkChanged();
     wifiUps_ = wifi_.ups();
   }
   mqtt_.loop(wifi_.connected());
@@ -162,11 +159,11 @@ void App::loop() {
   led_.setMode(ledModeFor(wifi_.connected(), mqtt_.connected()));
 
   if (schedule_.due(millis(), mqtt_.connected())) {
-    sendAtMs_ = climate_.prepare();
-    sendPending_ = true;
+    freshSampleAtMs_ = climate_.prepare();
+    telemetryAwaitsFreshSample_ = true;
   }
-  if (sendPending_ && static_cast<int32_t>(millis() - sendAtMs_) >= 0) {
-    sendPending_ = false;
+  if (telemetryAwaitsFreshSample_ && static_cast<int32_t>(millis() - freshSampleAtMs_) >= 0) {
+    telemetryAwaitsFreshSample_ = false;
     sendTelemetry();
   }
   led_.update();
@@ -174,13 +171,13 @@ void App::loop() {
 
 Reading App::readSensors() {
   const TempHumidity th = climate_.readPrepared();
+  const ClimateSensor::Kind kindKnownAfterRead = climate_.kind();
   Reading r;
   r.temperature_c = th.temperature_c;
   r.humidity_pct = th.humidity_pct;
   r.lux = bh_.read();
   r.soil_raw = soil_.sampleRaw();
-  // After readPrepared(), which may only now have found the sensor.
-  r.climate_sensor = climate_.kind();
+  r.climate_sensor = kindKnownAfterRead;
   return r;
 }
 
@@ -255,25 +252,25 @@ void App::fillStatus(CliStatus& s) {
   s.seq = mqtt_.seq();
   s.skipped = mqtt_.skipped();
   updateLinkRecord();
-  size_t n = strlcpy(linkText_, "this boot:\n", sizeof linkText_);
-  printLinkRecord(rtcRecord, "  ", linkText_ + n, sizeof linkText_ - n);
-  if (prevRecordValid_) {
-    n = strlen(linkText_);
-    n += strlcpy(linkText_ + n, "previous boot:\n", sizeof linkText_ - n);
-    if (n < sizeof linkText_) printLinkRecord(prevRecord_, "  ", linkText_ + n, sizeof linkText_ - n);
+  size_t n = strlcpy(linkStatusText_, "this boot:\n", sizeof linkStatusText_);
+  printLinkRecord(rtcRecord, "  ", linkStatusText_ + n, sizeof linkStatusText_ - n);
+  if (previousBootRecordValid_) {
+    n = strlen(linkStatusText_);
+    n += strlcpy(linkStatusText_ + n, "previous boot:\n", sizeof linkStatusText_ - n);
+    if (n < sizeof linkStatusText_) printLinkRecord(previousBootRecord_, "  ", linkStatusText_ + n, sizeof linkStatusText_ - n);
   }
-  s.link = linkText_;
+  s.link = linkStatusText_;
 }
 
 void App::restart(RestartCause cause) {
   updateLinkRecord();
   rtcRecord.cause = static_cast<uint8_t>(cause);
   sealLinkRecord(rtcRecord);
-  mqtt_.goOffline();
+  mqtt_.goOfflineBeforeRestart();
   Serial.flush();
   ESP.restart();
   for (;;) {
   }
 }
 
-}  // namespace olvar
+}

@@ -1,4 +1,3 @@
-// Runs on the board without Wi-Fi or a broker: checks the adapter's offline behaviour.
 #include <Arduino.h>
 #include <unity.h>
 
@@ -40,7 +39,7 @@ static void test_go_offline_returns_within_budget_when_disconnected() {
   MqttLink link;
   TEST_ASSERT_TRUE(link.begin(config()));
   const uint32_t start = millis();
-  link.goOffline();
+  link.goOfflineBeforeRestart();
   TEST_ASSERT_LESS_OR_EQUAL_UINT32(MqttLink::kGoOfflineMs + 20, millis() - start);
 }
 
