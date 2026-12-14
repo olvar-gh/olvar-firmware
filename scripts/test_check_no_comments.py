@@ -21,6 +21,35 @@ class CommentChecks(unittest.TestCase):
             status = main()
         return status, output.getvalue().splitlines()
 
+    def test_tracked_platformio_sources_and_headers(self):
+        for suffix in (".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hpp", ".ino", ".pde"):
+            with self.subTest(suffix=suffix):
+                path = f"src/demo{suffix}"
+                self.assertEqual(self.check_tracked(path, "int x; // note\n"),
+                                 (1, [f"{path}:1: forbidden comment"]))
+
+    def test_unknown_tracked_types_fail_even_without_comments(self):
+        for path in ("extra.unclassified", "config.toml", "include/x.h++", "tools/run", "fooignore"):
+            with self.subTest(path=path):
+                self.assertEqual(self.check_tracked(path, "value = 1\n"),
+                                 (1, [f"unclassified file type: {path}"]))
+
+    def test_only_recognized_interpreters_classify_scripts(self):
+        self.assertEqual(self.check_tracked("tools/run", "#!/usr/bin/env ruby\n# note\n"),
+                         (1, ["unclassified file type: tools/run"]))
+
+    def test_exempt_prose_and_images(self):
+        for path in ("README.md", "docs/guide.markdown", "LICENSE", "docs/board.png"):
+            with self.subTest(path=path):
+                self.assertEqual(self.check_tracked(path, "# Title\n// example"), (0, []))
+
+    def test_tracked_json_requires_valid_json(self):
+        path = "docs/contract/data.json"
+        self.assertEqual(self.check_tracked(path, '{"text": "//"}'), (0, []))
+        for value in ("// note\n{}", "NaN", "Infinity", "-Infinity", '{"x": 2,}'):
+            with self.subTest(value=value):
+                self.assertEqual(self.check_tracked(path, value)[0], 1)
+
     def test_cpp_literals_and_preprocessor(self):
         source = r'''#pragma once
 #include <cstdint>

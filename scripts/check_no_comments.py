@@ -9,16 +9,35 @@ from bisect import bisect_left
 from pathlib import Path
 
 
-CPP_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".ino"}
 SHEBANG = re.compile(r"^#![ \t]*/[^\n#]+(?:\n|$)")
 ENV_SPLIT_OPTION = re.compile(r"^-(?:[0iv]*S|-split-string=)")
 SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh", "fish", "tcsh", "csh"}
-SHELL_SUFFIXES = {f".{shell}" for shell in SHELLS}
 SHELL_STARTUP_FILES = {f"{shell}rc" for shell in SHELLS} | {
     "profile", "bash_profile", "bash_login", "bash_logout", "bash_aliases", "bash.bashrc",
     "zprofile", "zshenv", "zlogin", "zlogout", "login", "logout", "csh.cshrc", "csh.login",
     "csh.logout", "ksh.kshrc", "envrc",
 }
+FILE_SUFFIXES = {
+    "cpp": {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".ino", ".pde"},
+    "python": {".py", ".pyi"},
+    "shell": {f".{shell}" for shell in SHELLS},
+    "ini": {".ini"},
+    "yaml": {".yml", ".yaml"},
+    "json": {".json"},
+    "prose": {".md", ".markdown"},
+    "binary": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico"},
+}
+FILE_NAMES = {
+    "shell": SHELL_STARTUP_FILES | {f".{name}" for name in SHELL_STARTUP_FILES},
+    "ignore": {".gitignore", ".ignore", ".dockerignore", ".npmignore", ".prettierignore"},
+    "prose": {"LICENSE"},
+}
+INTERPRETERS = {
+    "shell": re.compile("|".join(sorted(SHELLS))),
+    "python": re.compile(r"python(?:\d+(?:\.\d+)*)?"),
+}
+EXEMPT_KINDS = {"prose", "binary"}
+CONFIG_MARKERS = {"ini": r"[;#]", "yaml": "#", "shell": "#", "ignore": "#"}
 DIRECTIVES = {
     "cpp": (
         r"//\s*NOLINT\([\w.-]+(?:,\s*[\w.-]+)*\)",
@@ -88,17 +107,13 @@ def config_comments(source, markers):
 
 
 def language(path):
+    for kind, names in FILE_NAMES.items():
+        if path.name in names:
+            return kind
     suffix = path.suffix.lower()
-    if suffix in CPP_SUFFIXES:
-        return "cpp"
-    if suffix in {".py", ".pyi"}:
-        return "python"
-    if suffix in SHELL_SUFFIXES or path.name.removeprefix(".") in SHELL_STARTUP_FILES:
-        return "shell"
-    if suffix in {".ini", ".yaml", ".yml", ".json"}:
-        return suffix[1:]
-    if path.name.endswith("ignore"):
-        return "ignore"
+    for kind, suffixes in FILE_SUFFIXES.items():
+        if suffix in suffixes:
+            return kind
     return None
 
 
@@ -106,7 +121,10 @@ def script_language(source):
     if not source.startswith("#!"):
         return None
     command_line = source.partition("\n")[0][2:].replace(r"\_", " ")
-    words = iter(shlex.split(command_line))
+    try:
+        words = iter(shlex.split(command_line))
+    except ValueError:
+        return None
     for word in words:
         word = ENV_SPLIT_OPTION.sub("", word)
         if word in {"-u", "--unset", "-C", "--chdir", "-P", "--argv0"}:
@@ -117,12 +135,15 @@ def script_language(source):
         command = Path(word).name
         if command == "env":
             continue
-        if command in SHELLS:
-            return "shell"
-        if re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", command):
-            return "python"
+        for kind, pattern in INTERPRETERS.items():
+            if pattern.fullmatch(command):
+                return kind
         break
     return None
+
+
+def reject_json_constant(value):
+    raise ValueError(f"invalid JSON number: {value}")
 
 
 def comments(kind, source):
@@ -132,11 +153,11 @@ def comments(kind, source):
         yield from python_comments(source)
     elif kind == "json":
         try:
-            json.loads(source)
+            json.loads(source, parse_constant=reject_json_constant)
         except json.JSONDecodeError as error:
             yield from list(cpp_comments(source)) or [(error.lineno, error.msg)]
     else:
-        yield from config_comments(source, r"[;#]" if kind == "ini" else r"#")
+        yield from config_comments(source, CONFIG_MARKERS[kind])
 
 
 def findings(kind, source):
@@ -153,13 +174,17 @@ def main():
     root = Path(__file__).resolve().parents[1]
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
     failed = False
-    for name in os.fsdecode(tracked).rstrip("\0").split("\0"):
+    for name in filter(None, os.fsdecode(tracked).split("\0")):
         path = Path(name)
         kind = language(path)
+        if kind in EXEMPT_KINDS:
+            continue
         try:
             source = (root / path).read_text(encoding="utf-8-sig", errors="strict" if kind else "replace")
             kind = kind or script_language(source)
-            if not kind:
+            if kind is None:
+                print(f"unclassified file type: {path}")
+                failed = True
                 continue
             for number, result in findings(kind, source):
                 print(f"{path}:{number}: {result}")

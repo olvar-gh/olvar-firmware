@@ -109,8 +109,10 @@ functions. Enforce constraints with types, tests or CI. Put setup notes in docum
 and change history in commits or pull requests. The only explanatory comment allowed is
 a short note about an unavoidable external quirk. Keep necessary shebangs and narrowly
 scoped tool directives. Run `python -m unittest` and `python scripts/check_no_comments.py`
-to test the checker and scan tracked files. The checker treats `#` in shell, YAML, ignore
-and INI files and `;` in INI files as potential comments, even inside quotes.
+to test the checker and scan tracked files. CI rejects unclassified files, checks code and
+configuration, parses JSON strictly and exempts Markdown, `LICENSE` and listed image formats.
+The checker treats `#` in shell, YAML, ignore and INI files and `;` in INI files as potential
+comments, even inside quotes.
 
 Do not use em dashes (U+2014) or middle dots (U+00B7) in tracked text, commit messages
 and pull request titles and descriptions.
