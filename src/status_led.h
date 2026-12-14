@@ -1,5 +1,3 @@
-// Status LED patterns (PLAN §5.1): slow blink = no Wi-Fi, fast blink = no MQTT,
-// short flash = telemetry published. LedPattern is pure so native tests can cover it.
 #pragma once
 
 #include <stdint.h>
@@ -20,7 +18,6 @@ class LedPattern {
     since_ = nowMs;
   }
   LedMode mode() const { return mode_; }
-  // Restarts the current blink with the LED on; setMode() to the same mode keeps the phase.
   void restart(uint32_t nowMs) { since_ = nowMs; }
 
   void flash(uint32_t nowMs) {
@@ -59,7 +56,6 @@ class StatusLed {
   void begin();
   void setMode(LedMode mode);
   void flashPublished();
-  // Call every loop().
   void update();
 
  private:
@@ -71,6 +67,6 @@ class StatusLed {
   LedPattern pattern_;
 };
 
-#endif  // ARDUINO
+#endif
 
-}  // namespace olvar
+}

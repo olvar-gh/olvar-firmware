@@ -1,6 +1,3 @@
-// On-board tests for SettingsStore on real NVS. They erase the "olvar" namespace, so the board
-// has to be provisioned again afterwards.
-// Run: pio test -e esp32dev -f embedded/test_settings_store
 #include <Arduino.h>
 #include <esp_mac.h>
 #include <string.h>
@@ -14,6 +11,7 @@ using olvar::SettingsStore;
 static NvsKvStore kv;
 static SettingsStore store(kv);
 static Settings defaults;
+static constexpr uint32_t kSerialMonitorAttachMs = 2000;
 
 void setUp() { TEST_ASSERT_TRUE(store.clear()); }
 void tearDown() {}
@@ -73,11 +71,12 @@ void test_clear_removes_everything() {
 }
 
 void setup() {
-  delay(2000);  // let the serial monitor attach
+  delay(kSerialMonitorAttachMs);
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   defaults = olvar::defaultSettings(mac);
   UNITY_BEGIN();
+  TEST_MESSAGE("these tests erase the olvar NVS namespace: provision the board again afterwards");
   RUN_TEST(test_empty_namespace_loads_defaults);
   RUN_TEST(test_round_trip);
   RUN_TEST(test_missing_key_falls_back);

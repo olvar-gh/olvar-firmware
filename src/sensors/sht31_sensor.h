@@ -1,4 +1,3 @@
-// SHT31 temperature/humidity: single-shot, high repeatability, CRC checked, heater off.
 #pragma once
 
 #include <SHT31.h>
@@ -14,9 +13,7 @@ class Sht31Sensor {
 
   uint8_t address() const { return addr_; }
 
-  // Safe to call when the sensor is absent; read() retries it.
   bool begin();
-  // ~15 ms on success. Any I2C or CRC failure gives ok=false for both values.
   TempHumidity read();
 
  private:
@@ -26,4 +23,4 @@ class Sht31Sensor {
   bool started_ = false;
 };
 
-}  // namespace olvar
+}

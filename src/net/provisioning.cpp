@@ -9,6 +9,11 @@ namespace olvar {
 namespace {
 
 const char kPasswordAlphabet[] = "abcdefghijkmnpqrstuvwxyz23456789";
+constexpr uint64_t kPasswordSymbolMask = 31;
+constexpr unsigned kPasswordSymbolBits = 5;
+static_assert(sizeof(kPasswordAlphabet) - 1 == kPasswordSymbolMask + 1,
+              "each password character takes kPasswordSymbolBits random bits");
+constexpr uint32_t kSavedPageDeliveryMs = 1000;
 
 void trimmed(const char* in, const char** begin, size_t* len) {
   if (!in) in = "";
@@ -32,7 +37,7 @@ bool hostCharsOk(const char* host) {
   return true;
 }
 
-}  // namespace
+}
 
 void apSsid(const uint8_t mac[6], char out[kApSsidSize]) {
   snprintf(out, kApSsidSize, "olvar-setup-%02x%02x%02x", mac[3], mac[4], mac[5]);
@@ -41,8 +46,8 @@ void apSsid(const uint8_t mac[6], char out[kApSsidSize]) {
 void apPasswordFromRandom(uint32_t r0, uint32_t r1, char out[kApPasswordSize]) {
   uint64_t bits = (static_cast<uint64_t>(r1) << 32) | r0;
   for (size_t i = 0; i < kApPasswordSize - 1; ++i) {
-    out[i] = kPasswordAlphabet[bits & 31];
-    bits >>= 5;
+    out[i] = kPasswordAlphabet[bits & kPasswordSymbolMask];
+    bits >>= kPasswordSymbolBits;
   }
   out[kApPasswordSize - 1] = '\0';
 }
@@ -115,8 +120,8 @@ const char* redisplayValue(const char* submitted, const char* fallback) {
   return safeForHtmlAttr(fallback) ? fallback : "";
 }
 
-bool portalExpired(uint32_t lastActivityMs, uint32_t nowMs) {
-  return nowMs - lastActivityMs >= kPortalTimeoutMs;
+bool portalExpired(uint32_t lastStationSeenMs, uint32_t nowMs) {
+  return nowMs - lastStationSeenMs >= kPortalTimeoutMs;
 }
 
 bool bootNormallyAfterTimeout(bool hasWifiCredentials, const Settings& current) {
@@ -137,14 +142,13 @@ bool LongPressDetector::update(bool pressed, uint32_t nowMs) {
     }
     return false;
   }
-  // A press already in progress at the first poll has an unknown start, so it never counts.
-  const bool fired = stable_ && armed_ && rawSinceMs_ - pressedAtMs_ >= kLongPressMs;
+  const bool fired = stable_ && releasedSinceFirstPoll_ && rawSinceMs_ - pressedAtMs_ >= kLongPressMs;
   stable_ = false;
-  armed_ = true;
+  releasedSinceFirstPoll_ = true;
   return fired;
 }
 
-}  // namespace olvar
+}
 
 #ifdef ARDUINO
 #include <WiFi.h>
@@ -194,9 +198,9 @@ void Provisioning::onSubmit(bool fromWifiPage) {
   const PortalForm form{id.c_str(), host.c_str(), port.c_str(), pass.c_str()};
   const char* err = nullptr;
   const bool valid = settingsFromForm(form, current_, pending_, &err);
-  // WiFiManager also joins when only a password is posted, reusing the saved network name.
-  const bool wifiSubmitted =
-      fromWifiPage && (wm_.server->arg("s").length() > 0 || wm_.server->arg("p").length() > 0);
+  const bool ssidPosted = wm_.server->arg("s").length() > 0;
+  const bool passwordPosted = wm_.server->arg("p").length() > 0;
+  const bool wifiSubmitted = fromWifiPage && (ssidPosted || passwordPosted);
 
   Settings shown = current_;
   if (valid) {
@@ -237,11 +241,19 @@ void Provisioning::onSubmit(bool fromWifiPage) {
     case SubmitAction::JoinWifi:
       banner_[0] = '\0';
       joinPending_ = true;
-      wm_.forwardWifiSave();
-      // forwardWifiSave() copied the raw submitted values back into the fields.
-      resetFields(shown);
+      forwardWifiSaveThenRestoreFields(shown);
       return;
   }
+}
+
+void Provisioning::forwardWifiSaveThenRestoreFields(const Settings& shown) {
+  wm_.forwardWifiSave();
+  resetFields(shown);
+}
+
+void Provisioning::claimSaveRoutes() {
+  wm_.server->on("/wifisave", [this] { onSubmit(true); });
+  wm_.server->on("/paramsave", [this] { onSubmit(false); });
 }
 
 void Provisioning::restartAfterTimeout(const char* why) {
@@ -256,8 +268,8 @@ void Provisioning::restartAfterTimeout(const char* why) {
 
 void Provisioning::run(const Settings& current) {
   current_ = current;
-  // Keep the flag set while the portal is open, so a power cut mid-setup reopens it.
-  store_.setPortalRequested(true);
+  const bool reopenPortalAfterPowerCut = true;
+  store_.setPortalRequested(reopenPortalAfterPowerCut);
 
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
@@ -281,11 +293,7 @@ void Provisioning::run(const Settings& current) {
   wm_.addParameter(host_);
   wm_.addParameter(port_);
   wm_.addParameter(pass_);
-  // Called before WiFiManager adds its routes, and the first matching route wins.
-  wm_.setWebServerCallback([this] {
-    wm_.server->on("/wifisave", [this] { onSubmit(true); });
-    wm_.server->on("/paramsave", [this] { onSubmit(false); });
-  });
+  wm_.setWebServerCallback([this] { claimSaveRoutes(); });
   std::vector<const char*> menu = {"wifi", "info", "restart"};
   wm_.setMenu(menu);
   wm_.setTitle("Olvar setup");
@@ -295,15 +303,14 @@ void Provisioning::run(const Settings& current) {
   wm_.setConfigPortalBlocking(false);
   wm_.startConfigPortal(ssid, pass);
 
-  uint32_t lastActivity = millis();
+  uint32_t lastStationSeen = millis();
   for (;;) {
     const bool joined = wm_.process();
     const uint32_t now = millis();
-    if (WiFi.softAPgetStationNum() > 0) lastActivity = now;
+    if (WiFi.softAPgetStationNum() > 0) lastStationSeen = now;
 
     if (restartPending_) {
-      // Give the "Saved" page time to reach the phone before the AP goes away.
-      if (now - restartAtMs_ >= 1000) ESP.restart();
+      if (now - restartAtMs_ >= kSavedPageDeliveryMs) ESP.restart();
       delay(5);
       continue;
     }
@@ -341,10 +348,10 @@ void Provisioning::run(const Settings& current) {
         break;
     }
 
-    if (portalExpired(lastActivity, now)) restartAfterTimeout("timed out");
+    if (portalExpired(lastStationSeen, now)) restartAfterTimeout("timed out");
     delay(5);
   }
 }
 
-}  // namespace olvar
-#endif  // ARDUINO
+}
+#endif

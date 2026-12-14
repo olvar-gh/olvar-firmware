@@ -1,5 +1,3 @@
-// Persistent Settings in NVS (Preferences namespace "olvar"). The store logic talks to a KvStore so
-// it also builds in native tests; NvsKvStore is the on-board backend.
 #pragma once
 
 #include <stddef.h>
@@ -16,7 +14,6 @@ class KvStore {
   virtual bool begin(const char* ns, bool readOnly) = 0;
   virtual void end() = 0;
   virtual bool has(const char* key) = 0;
-  // Copies the value with its NUL into out; returns false if missing or it doesn't fit in cap.
   virtual bool getString(const char* key, char* out, size_t cap) = 0;
   virtual bool putString(const char* key, const char* value) = 0;
   virtual uint16_t getU16(const char* key, uint16_t fallback) = 0;
@@ -27,8 +24,6 @@ class KvStore {
   virtual bool clear() = 0;
 };
 
-// Built-in defaults (device_id from the MAC, port 1883), overridden by the OLVAR_DEFAULT_* build
-// flags from secrets.ini when they are set and non-empty.
 Settings defaultSettings(const uint8_t mac[6]);
 
 class SettingsStore {
@@ -40,21 +35,16 @@ class SettingsStore {
   static constexpr const char* kKeyMqttPass = "mq_pass";
   static constexpr const char* kKeyPortal = "portal";
   static constexpr const char* kKeyStaged = "n_commit";
-  // "<ip> <mq_host>": the last address mq_host resolved to that accepted an MQTT connection.
   static constexpr const char* kKeyBrokerIp = "mq_last";
 
   explicit SettingsStore(KvStore& kv) : kv_(kv) {}
 
-  // Every key missing from NVS (or unreadable) takes its value from `defaults`.
-  // Returns true if any key came from NVS.
   bool load(Settings& out, const Settings& defaults);
-  // Refuses settings that fail validate(); *err then names the rule.
   bool save(const Settings& s, const char** err = nullptr);
   bool clear();
 
   bool portalRequested();
 
-  // The remembered broker address for this host (0 if none, or learnt for another host).
   uint32_t brokerIp(const char* host);
   bool setBrokerIp(uint32_t ip, const char* host);
   bool setPortalRequested(bool on);
@@ -66,11 +56,13 @@ class SettingsStore {
   bool readSet(const char* const keys[4], Settings& s);
   bool writeSet(const char* const keys[4], const Settings& s);
   void removeStaged();
+  bool finishInterruptedSave();
+  void promoteToLive(const Settings& s);
 
   KvStore& kv_;
 };
 
-}  // namespace olvar
+}
 
 #ifdef ARDUINO
 #include <Preferences.h>
@@ -95,5 +87,5 @@ class NvsKvStore : public KvStore {
   Preferences prefs_;
 };
 
-}  // namespace olvar
-#endif  // ARDUINO
+}
+#endif
