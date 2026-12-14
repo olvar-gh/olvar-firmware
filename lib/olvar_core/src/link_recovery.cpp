@@ -55,4 +55,4 @@ uint32_t parseBrokerMemo(const char* memo, const char* host) {
   return parseIpv4(a, ip) ? ip : 0;
 }
 
-}  // namespace olvar
+}

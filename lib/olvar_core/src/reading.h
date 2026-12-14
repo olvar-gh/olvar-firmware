@@ -1,19 +1,14 @@
-// Shared data types for one sensor reading and its metadata.
-// Pure C++17, no Arduino.h, so it builds in native tests.
 #pragma once
 
 #include <stdint.h>
 
-// Optional values: ok=false means "read failed" and is serialised as JSON null.
 struct OptF { bool ok = false; float v = 0; };
 struct OptI { bool ok = false; int32_t v = 0; };
 
-// One temperature/humidity read, from whichever sensor is fitted (SHT31 or DHT11).
 struct TempHumidity {
   OptF temperature_c, humidity_pct;
 };
 
-// Which temperature/humidity sensor the firmware is reading (telemetry "climate_sensor").
 enum class ClimateKind : uint8_t { None, Sht31, Dht11 };
 
 struct Reading {

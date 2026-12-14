@@ -17,7 +17,5 @@ float roundTo(float v, int decimals) {
   if (decimals > 6) decimals = 6;
   double scale = 1.0;
   for (int i = 0; i < decimals; ++i) scale *= 10.0;
-  // Work in double so the float's exact value (e.g. 2.5f, 0.125f) scales without error;
-  // round() rounds half away from zero.
   return static_cast<float>(round(static_cast<double>(v) * scale) / scale);
 }

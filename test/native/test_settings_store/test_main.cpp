@@ -21,8 +21,8 @@ class FakeKv : public KvStore {
   bool open = false;
   bool readOnly = false;
   bool failWrites = false;
-  // Writes (puts and removes) that succeed before every later one fails, like a power cut; -1 = no limit.
-  int writesLeft = -1;
+  static constexpr int kUnlimitedWrites = -1;
+  int writesLeft = kUnlimitedWrites;
 
   bool spendWrite() {
     if (writesLeft == 0) return false;
@@ -89,7 +89,7 @@ void assertSame(const Settings& a, const Settings& b) {
   TEST_ASSERT_EQUAL_STRING(a.mqtt_pass, b.mqtt_pass);
 }
 
-}  // namespace
+}
 
 void setUp() {}
 void tearDown() {}
@@ -199,7 +199,7 @@ static void test_save_failing_partway_keeps_old_or_new_never_a_mix() {
     kv.writesLeft = allowed;
     const char* err = nullptr;
     const bool saved = store.save(other(), &err);
-    kv.writesLeft = -1;
+    kv.writesLeft = FakeKv::kUnlimitedWrites;
     TEST_ASSERT_FALSE(kv.open);
 
     Settings out;
@@ -232,7 +232,7 @@ static void test_save_interrupted_after_commit_survives_a_second_interruption() 
       strcpy(third.device_id, "olvar-third");
       kv.writesLeft = second;
       const bool savedThird = store.save(third);
-      kv.writesLeft = -1;
+      kv.writesLeft = FakeKv::kUnlimitedWrites;
 
       Settings out;
       store.load(out, olvar::defaultSettings(kMac));
@@ -247,7 +247,7 @@ static void test_failed_first_save_on_fresh_flash_leaves_defaults() {
     SettingsStore store(kv);
     kv.writesLeft = allowed;
     const bool saved = store.save(good());
-    kv.writesLeft = -1;
+    kv.writesLeft = FakeKv::kUnlimitedWrites;
     Settings d = olvar::defaultSettings(kMac);
     Settings out;
     const bool any = store.load(out, d);
@@ -300,7 +300,6 @@ static void test_broker_ip_is_remembered_per_host() {
   TEST_ASSERT_TRUE(store.setBrokerIp(ip, "olvar-gw.local"));
   TEST_ASSERT_EQUAL_STRING("192.168.0.42 olvar-gw.local", kv.data["olvar"]["mq_last"].c_str());
   TEST_ASSERT_EQUAL_UINT32(ip, store.brokerIp("olvar-gw.local"));
-  // Learnt for another host: a new mq_host from the portal never dials the old address.
   TEST_ASSERT_EQUAL_UINT32(0, store.brokerIp("pi.local"));
   TEST_ASSERT_FALSE(store.setBrokerIp(0, "olvar-gw.local"));
   TEST_ASSERT_FALSE(kv.open);

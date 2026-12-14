@@ -1,4 +1,3 @@
-// DHT11 frame decoding and the 2 s read pacing (lib/olvar_core/src/dht11.*).
 #include <string.h>
 #include <unity.h>
 
@@ -17,7 +16,6 @@ using olvar::kDht11Bits;
 void setUp() {}
 void tearDown() {}
 
-// 45 %RH, 23.4 C, checksum 72.
 static const uint8_t kGood[5] = {45, 0, 23, 4, 72};
 
 static void test_decodes_a_good_frame() {
@@ -47,7 +45,6 @@ static void test_negative_temperature() {
   TEST_ASSERT_FLOAT_WITHIN(0.001f, -5.2f, r.temperature_c.v);
 }
 
-// Aosong DHT11 datasheet (2022-12) §5.2 example: 52.1 %RH, -24.12 C.
 static void test_datasheet_example_frame() {
   const uint8_t bytes[5] = {0x34, 0x01, 0x18, 0x8C, 0xD9};
   TempHumidity r = dht11Decode(bytes);
@@ -64,11 +61,27 @@ static void test_two_digit_fractions() {
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 21.7f, r.temperature_c.v);
 }
 
+static void test_decode_accepts_limits_and_wrapped_checksum() {
+  const uint8_t cold[5] = {100, 0, 40, 0x80, 12};
+  const uint8_t hot[5] = {0, 0, 80, 0, 80};
+  TempHumidity low = dht11Decode(cold);
+  TempHumidity high = dht11Decode(hot);
+  TEST_ASSERT_TRUE(low.temperature_c.ok && low.humidity_pct.ok);
+  TEST_ASSERT_TRUE(high.temperature_c.ok && high.humidity_pct.ok);
+  TEST_ASSERT_EQUAL_FLOAT(-40, low.temperature_c.v);
+  TEST_ASSERT_EQUAL_FLOAT(100, low.humidity_pct.v);
+  TEST_ASSERT_EQUAL_FLOAT(80, high.temperature_c.v);
+  TEST_ASSERT_EQUAL_FLOAT(0, high.humidity_pct.v);
+}
+
 static void test_out_of_range_gives_null() {
   const uint8_t wetter[5] = {101, 0, 20, 0, 121};
   TEST_ASSERT_FALSE(dht11Decode(wetter).humidity_pct.ok);
   const uint8_t hot[5] = {40, 0, 81, 0, 121};
   TEST_ASSERT_FALSE(dht11Decode(hot).temperature_c.ok);
+  const uint8_t cold[5] = {40, 0, 40, 0x81, 209};
+  TEST_ASSERT_FALSE(dht11Decode(cold).temperature_c.ok);
+  TEST_ASSERT_FALSE(dht11Decode(cold).humidity_pct.ok);
 }
 
 static void test_pulses_to_bytes_uses_50us_threshold() {
@@ -77,7 +90,7 @@ static void test_pulses_to_bytes_uses_50us_threshold() {
     bool one = (kGood[i / 8] >> (7 - i % 8)) & 1;
     pulses[i] = one ? 70 : 27;
   }
-  pulses[39] = 50;  // checksum LSB: exactly at the threshold counts as 1 (72 -> 73)
+  pulses[39] = 50;
   uint8_t bytes[5];
   dht11PulsesToBytes(pulses, bytes);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(kGood, bytes, 4);
@@ -87,8 +100,6 @@ static void test_pulses_to_bytes_uses_50us_threshold() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(kGood, bytes, 5);
 }
 
-// The ASAIR part reports 5 %RH at the bottom of its 5-95 %RH range. A frame that says so with a
-// valid checksum is passed through as is: the firmware neither makes nor hides that value.
 static void test_floor_humidity_frame_passes_through() {
   const uint8_t bytes[5] = {0x05, 0x00, 0x19, 0x03, 0x21};
   TempHumidity r = dht11Decode(bytes);
@@ -97,8 +108,6 @@ static void test_floor_humidity_frame_passes_through() {
   TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.3f, r.temperature_c.v);
 }
 
-// A misread data bit never yields a plausible wrong value: the checksum rejects every single-bit
-// error, so a timing fault shows up as null, not as a steady low humidity.
 static void test_every_single_bit_error_is_rejected() {
   for (size_t bit = 0; bit < kDht11Bits; ++bit) {
     uint8_t bytes[5];
@@ -108,33 +117,36 @@ static void test_every_single_bit_error_is_rejected() {
   }
 }
 
-// A simulated bus: one entry per microsecond, each level() call advances the clock by 1 us.
 struct FakeLine {
   std::vector<uint8_t> wave;
-  size_t t = 0;
+  size_t elapsedUs = 0;
   int idle = 1;
   int level() {
-    int l = t < wave.size() ? wave[t] : idle;
-    ++t;
-    return l;
+    int sample = elapsedUs < wave.size() ? wave[elapsedUs] : idle;
+    ++elapsedUs;
+    return sample;
   }
-  uint32_t us() { return static_cast<uint32_t>(t); }
+  uint32_t us() { return static_cast<uint32_t>(elapsedUs); }
   void add(int level, int us) { wave.insert(wave.end(), us, static_cast<uint8_t>(level)); }
 };
 
-// The line right after the host releases it: riseUs still low, then a datasheet reply with
-// `bits` data bits of `bytes` (0: 24 us high, 1: 71 us high).
 static FakeLine reply(const uint8_t bytes[5], int riseUs, size_t bits = kDht11Bits) {
+  constexpr int kReleaseHighUs = 13;
+  constexpr int kResponseLowUs = 83;
+  constexpr int kResponseHighUs = 87;
+  constexpr int kBitLowUs = 54;
+  constexpr int kZeroHighUs = 24;
+  constexpr int kOneHighUs = 71;
   FakeLine line;
   line.add(0, riseUs);
-  line.add(1, 13);  // host release, Tgo
-  line.add(0, 83);  // response low
-  line.add(1, 87);  // response high
+  line.add(1, kReleaseHighUs);
+  line.add(0, kResponseLowUs);
+  line.add(1, kResponseHighUs);
   for (size_t i = 0; i < bits; ++i) {
-    line.add(0, 54);
-    line.add(1, (bytes[i / 8] >> (7 - i % 8)) & 1 ? 71 : 24);
+    line.add(0, kBitLowUs);
+    line.add(1, (bytes[i / 8] >> (7 - i % 8)) & 1 ? kOneHighUs : kZeroHighUs);
   }
-  line.add(0, 54);  // end of frame, then the pull-up
+  line.add(0, kBitLowUs);
   return line;
 }
 
@@ -149,9 +161,6 @@ static void test_walk_reads_a_whole_reply() {
   TEST_ASSERT_EQUAL_UINT8_ARRAY(kGood, bytes, 5);
 }
 
-// The line can still read low for a moment after the release while the pull-up raises it. The
-// old walk took that for the response, timed the 87 us response high as bit 0 and shifted the
-// frame by one bit (always a bad checksum). Now the rise is waited out first.
 static void test_walk_waits_for_the_release_to_rise() {
   for (int rise : {1, 3, 10}) {
     FakeLine line = reply(kGood, rise);
@@ -173,20 +182,31 @@ static void test_walk_line_held_low() {
 }
 
 static void test_walk_no_sensor() {
-  FakeLine line;  // pull-up only
+  FakeLine line;
   Dht11Pulses p;
   olvar::dht11WalkReply(line, p);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Dht11Stage::NoResponse), static_cast<int>(p.stage));
   TEST_ASSERT_EQUAL_UINT8(0, p.bits);
 }
 
+static void test_walk_times_out_on_incomplete_response_before_data() {
+  FakeLine line;
+  line.add(1, 13);
+  line.add(0, 83);
+  Dht11Pulses p;
+  olvar::dht11WalkReply(line, p);
+  TEST_ASSERT_EQUAL_INT(static_cast<int>(Dht11Stage::Response), static_cast<int>(p.stage));
+  TEST_ASSERT_EQUAL_UINT8(0, p.bits);
+  TEST_ASSERT_FALSE(olvar::dht11Diagnose(p).checksumOk);
+}
+
 static void test_walk_stops_at_a_missing_bit() {
   FakeLine line = reply(kGood, 0, 17);
-  line.idle = 0;  // the sensor stops mid-frame and the line stays low
+  line.idle = 0;
   Dht11Pulses p;
   olvar::dht11WalkReply(line, p);
   TEST_ASSERT_EQUAL_INT(static_cast<int>(Dht11Stage::Data), static_cast<int>(p.stage));
-  TEST_ASSERT_EQUAL_UINT8(17, p.bits);  // 17 bits timed, then the low phase never ends
+  TEST_ASSERT_EQUAL_UINT8(17, p.bits);
 }
 
 static Dht11Pulses pulsesFor(const uint8_t bytes[5], uint16_t zeroUs, uint16_t oneUs) {
@@ -199,8 +219,8 @@ static Dht11Pulses pulsesFor(const uint8_t bytes[5], uint16_t zeroUs, uint16_t o
 
 static void test_diagnose_reports_bytes_checksum_and_widths() {
   Dht11Pulses p = pulsesFor(kGood, 24, 70);
-  p.highUs[0] = 21;  // a 0 bit
-  p.highUs[2] = 74;  // a 1 bit (45 = 0b00101101)
+  p.highUs[0] = 21;
+  p.highUs[2] = 74;
   Dht11Diag d = olvar::dht11Diagnose(p);
   TEST_ASSERT_EQUAL_UINT8_ARRAY(kGood, d.bytes, 5);
   TEST_ASSERT_TRUE(d.checksumOk);
@@ -262,7 +282,6 @@ static void test_throttle_allows_one_read_per_2s() {
   TEST_ASSERT_TRUE(t.due(2500));
 }
 
-// The deadline is anchored to the end of the transaction, not to when the caller asks.
 static void test_throttle_due_at_is_absolute() {
   Dht11Throttle t;
   TEST_ASSERT_EQUAL_UINT32(100, t.dueAtMs(100));
@@ -281,50 +300,45 @@ static void test_throttle_survives_millis_wrap() {
   TEST_ASSERT_TRUE(t.due(0x00000800u));
 }
 
-// Two answered transactions are needed before a reply holds a settled sample; failures don't count.
 static void test_throttle_settles_after_two_answered_reads() {
   Dht11Throttle t;
   TEST_ASSERT_FALSE(t.nextReplySettled());
-  t.mark(2000, true);  // boot probe: power-up sample
+  t.mark(2000, true);
   TEST_ASSERT_FALSE(t.nextReplySettled());
-  t.mark(4000, false);  // no answer
+  t.mark(4000, false);
   TEST_ASSERT_FALSE(t.nextReplySettled());
-  t.mark(6000, true);  // reply measured after the first start signal
+  t.mark(6000, true);
   TEST_ASSERT_TRUE(t.nextReplySettled());
-  t.mark(8000, false);  // a later glitch doesn't undo it
+  t.mark(8000, false);
   TEST_ASSERT_TRUE(t.nextReplySettled());
 }
 
-// Mirrors ClimateSensor: prepare() reads the DHT11 if one is in use, readPrepared() reads again
-// (detecting it if needed) and the gate decides whether that reply is published.
 static void test_gate_nulls_dht11_first_detected_at_send_time() {
   olvar::ClimatePublishGate g;
   Dht11Throttle t;
-  t.mark(2000, false);           // boot probe: no answer, kind stays None
-  g.prepared(false, false, false);  // prepare() at 3990: still None
-  t.mark(4010, true);            // readPrepared() at 4010: detect() finds the DHT11, power-up sample
+  t.mark(2000, false);
+  g.prepared(false, false, false);
+  t.mark(4010, true);
   TEST_ASSERT_FALSE(g.publish(true));
-  // Next interval: prepare() reads the post-start-signal sample, readPrepared() a settled one.
   t.mark(64000, true);
   g.prepared(true, true, t.nextReplySettled());
   TEST_ASSERT_TRUE(g.publish(true));
-  // Without a new prepare() the DHT11 priming is used up.
   TEST_ASSERT_FALSE(g.publish(true));
 }
 
 static void test_gate_dht11_inside_boot_probe_window_is_null() {
   olvar::ClimatePublishGate g;
   Dht11Throttle t;
-  t.mark(2000, true);  // boot probe answered
-  g.prepared(true, true, t.nextReplySettled());  // prepare() within 2 s: no new transaction
+  t.mark(2000, true);
+  g.prepared(true, true, t.nextReplySettled());
   TEST_ASSERT_FALSE(g.publish(true));
 }
 
 static void test_gate_sht31_always_publishes_once_prepared() {
   olvar::ClimatePublishGate g;
-  TEST_ASSERT_FALSE(g.publish(false));  // never prepared
+  TEST_ASSERT_FALSE(g.publish(false));
   g.prepared(false, false, false);
-  TEST_ASSERT_TRUE(g.publish(false));  // SHT31 found at prepare or at send time
+  TEST_ASSERT_TRUE(g.publish(false));
   TEST_ASSERT_TRUE(g.publish(false));
 }
 
@@ -342,6 +356,7 @@ int main(int, char**) {
   RUN_TEST(test_negative_temperature);
   RUN_TEST(test_datasheet_example_frame);
   RUN_TEST(test_two_digit_fractions);
+  RUN_TEST(test_decode_accepts_limits_and_wrapped_checksum);
   RUN_TEST(test_out_of_range_gives_null);
   RUN_TEST(test_pulses_to_bytes_uses_50us_threshold);
   RUN_TEST(test_floor_humidity_frame_passes_through);
@@ -350,6 +365,7 @@ int main(int, char**) {
   RUN_TEST(test_walk_waits_for_the_release_to_rise);
   RUN_TEST(test_walk_line_held_low);
   RUN_TEST(test_walk_no_sensor);
+  RUN_TEST(test_walk_times_out_on_incomplete_response_before_data);
   RUN_TEST(test_walk_stops_at_a_missing_bit);
   RUN_TEST(test_diagnose_reports_bytes_checksum_and_widths);
   RUN_TEST(test_format_good_frame);

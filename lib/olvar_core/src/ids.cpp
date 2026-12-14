@@ -22,7 +22,7 @@ size_t topic(const char* id, const char* leaf, char* out, size_t cap) {
   return static_cast<size_t>(n);
 }
 
-}  // namespace
+}
 
 bool isValidDeviceId(const char* id) {
   if (id == nullptr) return false;
