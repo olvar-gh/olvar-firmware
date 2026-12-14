@@ -101,7 +101,6 @@ bool MqttLink::brokerIp(IPAddress& out) {
 }
 
 bool MqttLink::startConnect() {
-  // espMqttClient keeps unacked QoS 1 packets even across a clean-session reconnect.
   client_.clearQueue(true);
   IPAddress ip;
   if (!brokerIp(ip)) return false;
@@ -155,7 +154,6 @@ void MqttLink::loop(bool wifiUp) {
 }
 
 bool MqttLink::publishTelemetry(const Reading& r, uint32_t uptimeMs, OptI rssi) {
-  // espMqttClient is built with EMC_ALLOW_NOT_CONNECTED_PUBLISH and would queue it.
   if (!session_.canPublish() || !client_.connected()) {
     session_.skipped();
     return false;
@@ -184,7 +182,6 @@ void MqttLink::publishOfflineTask(void* arg) {
 void MqttLink::goOfflineBeforeRestart() {
   const uint32_t start = millis();
   offlinePublished_ = false;
-  // espMqttClient's publish() can block for seconds on its semaphore, so it runs in a task.
   if (client_.connected() && xTaskCreate(publishOfflineTask, "mqtt_offline", kOfflineTaskStackBytes,
                                          this, kOfflineTaskPriority, nullptr) == pdPASS) {
     while (millis() - start < kGoOfflineMs) {

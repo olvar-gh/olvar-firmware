@@ -409,11 +409,11 @@ No hardware. The gateway reuses the fixtures and the simulator.
 - `MqttLink` keeps a `skipped` counter for intervals dropped while disconnected. T7's `status` command prints it.
 - `seq` is incremented only when `publishTelemetry()` hands a message to the client, so skipped intervals don't use a number.
 - A message discarded unacknowledged on disconnect keeps its number: `seq` is never reused, because the broker may already have received it. That leaves a gap of 1 or more.
-- `publishTelemetry()` publishes at QoS 1 and returns false when not connected; it never queues while disconnected.
-- **On disconnect, any unacked telemetry is discarded.** Check whether espMqttClient keeps its outbox across reconnects; if it does, clear it. Document the result in the code.
+- `publishTelemetry()` checks the connection before publishing at QoS 1. With `EMC_ALLOW_NOT_CONNECTED_PUBLISH`, espMqttClient would queue messages while disconnected.
+- **On disconnect, any unacked telemetry is discarded.** espMqttClient keeps unacknowledged QoS 1 packets even across a clean-session reconnect, so the firmware clears the queue on disconnect and before connecting.
 - Reconnect uses `Backoff(1000, 60000)` from `loop()`, never from a callback.
 - `.local` hosts are resolved via `MDNS.queryHost`.
-- `goOffline()` publishes `offline` (≤500 ms) before a deliberate restart.
+- `goOfflineBeforeRestart()` gives the `offline` message up to 500 ms before a deliberate restart. It runs `publish()` in a separate task because the client can wait seconds for its semaphore.
 - Supervisor: no successful publish for 10 min → restart (the last stage of the recovery ladder, BRINGUP §11).
 
 **Verify on hardware + Pi:**

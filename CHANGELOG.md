@@ -3,6 +3,11 @@
 All notable changes to this firmware. Versions follow [SemVer](https://semver.org); the build
 appends the git short hash (`0.1.0+a1b2c3d`).
 
+## Unreleased
+
+- Moved setup notes to the README and added native tests for firmware constraints.
+  CI now checks for code comments, em dashes and middle dots.
+
 ## 0.1.0
 
 First public release. Tested on a 38-pin ESP32-WROOM-32D talking to the Olvar gateway on a
