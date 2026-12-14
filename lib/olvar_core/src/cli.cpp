@@ -19,7 +19,7 @@ constexpr Entry kCommands[] = {
 
 bool isSpace(char c) { return isspace(static_cast<unsigned char>(c)) != 0; }
 
-}  // namespace
+}
 
 Cmd parseCommand(const char* line) {
   if (!line) return Cmd::Unknown;

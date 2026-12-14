@@ -1,4 +1,3 @@
-// Native tests for ids.h: device id rule, MAC/boot ids, topics (docs/PLAN.md §6 T2).
 #include <string.h>
 #include <unity.h>
 
@@ -52,7 +51,6 @@ static void test_device_id_from_mac() {
   deviceIdFromMac(zero, id);
   TEST_ASSERT_EQUAL_STRING("olvar-000af0", id);
 
-  // Every possible last byte (and a spread of the others) yields a valid id.
   uint8_t m[6] = {0, 0, 0, 0, 0, 0};
   for (int a = 0; a < 256; a += 17) {
     for (int b = 0; b < 256; ++b) {
@@ -98,7 +96,6 @@ static void test_topics() {
 
 static void test_topics_overflow_and_null() {
   char out[64];
-  // "olvar/v1/abc/status" is 19 chars: needs cap 20.
   TEST_ASSERT_EQUAL(19, statusTopic("abc", out, 20));
   memset(out, 'x', sizeof(out));
   TEST_ASSERT_EQUAL(0, statusTopic("abc", out, 19));
@@ -107,7 +104,6 @@ static void test_topics_overflow_and_null() {
   TEST_ASSERT_EQUAL(0, telemetryTopic("abc", out, 0));
   TEST_ASSERT_EQUAL(0, telemetryTopic(nullptr, out, sizeof(out)));
   TEST_ASSERT_EQUAL(0, statusTopic("abc", nullptr, sizeof(out)));
-  // A max-length id fits the topic buffer size the adapters should use.
   std::string id(32, 'z');
   char big[9 + 32 + 10 + 1];
   TEST_ASSERT_EQUAL(sizeof(big) - 1, telemetryTopic(id.c_str(), big, sizeof(big)));

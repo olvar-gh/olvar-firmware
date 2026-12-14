@@ -4,11 +4,12 @@ Backoff::Backoff(uint32_t minMs, uint32_t maxMs)
     : min_(minMs), max_(maxMs < minMs ? minMs : maxMs), base_(minMs) {}
 
 uint32_t Backoff::next(uint32_t rand01k) {
-  if (rand01k > 1000) rand01k = 1000;
-  // Factor in thousandths: 800..1200. 64-bit so base * factor can't overflow.
-  const uint64_t factor = 800 + static_cast<uint64_t>(rand01k) * 400 / 1000;
-  // Saturate: positive jitter on a base near UINT32_MAX would otherwise wrap when narrowed.
-  const uint64_t jittered = static_cast<uint64_t>(base_) * factor / 1000;
+  constexpr uint32_t kScale = 1000;
+  constexpr uint64_t kMinFactor = 800;
+  constexpr uint64_t kMaxFactor = 1200;
+  if (rand01k > kScale) rand01k = kScale;
+  const uint64_t factor = kMinFactor + rand01k * (kMaxFactor - kMinFactor) / kScale;
+  const uint64_t jittered = base_ * factor / kScale;
   const uint32_t delay = jittered > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(jittered);
   base_ = (base_ > max_ / 2) ? max_ : base_ * 2;
   return delay;

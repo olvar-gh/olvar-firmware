@@ -21,11 +21,11 @@ static void test_jitter_is_plus_minus_20_percent() {
   for (int i = 0; i < 10; ++i) big.next(500);
   TEST_ASSERT_EQUAL_UINT32(48000, big.next(0));
   TEST_ASSERT_EQUAL_UINT32(72000, big.next(1000));
-  TEST_ASSERT_EQUAL_UINT32(72000, big.next(5000));  // clamped to 1000
+  TEST_ASSERT_EQUAL_UINT32(72000, big.next(5000));
 }
 
 static void test_every_jittered_value_in_range() {
-  for (uint32_t r = 0; r < 1000; r += 37) {
+  for (uint32_t r = 0; r <= 1000; ++r) {
     Backoff b(1000, 60000);
     uint32_t base = 1000;
     for (int i = 0; i < 10; ++i) {
@@ -54,9 +54,9 @@ static void test_no_overflow_near_uint32_max() {
 static void test_positive_jitter_saturates_near_uint32_max() {
   Backoff b(0x80000000u, 0xFFFFFFFFu);
   TEST_ASSERT_EQUAL_UINT32(0x80000000u, b.next(500));
-  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFu, b.next(1000));  // 1.2 * max would wrap without saturation
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFu, b.next(1000));
   TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFu, b.next(999));
-  TEST_ASSERT_EQUAL_UINT32(0xCCCCCCCCu, b.next(0));     // negative jitter still applies
+  TEST_ASSERT_EQUAL_UINT32(0xCCCCCCCCu, b.next(0));
 }
 
 static void test_timer_first_call_fires_then_every_period() {
@@ -66,8 +66,10 @@ static void test_timer_first_call_fires_then_every_period() {
   TEST_ASSERT_FALSE(t.due(60004));
   TEST_ASSERT_TRUE(t.due(60005));
   TEST_ASSERT_FALSE(t.due(60006));
-  TEST_ASSERT_TRUE(t.due(200000));  // late: fires once, no catch-up burst
+  TEST_ASSERT_TRUE(t.due(200000));
   TEST_ASSERT_FALSE(t.due(200001));
+  TEST_ASSERT_FALSE(t.due(259999));
+  TEST_ASSERT_TRUE(t.due(260000));
 }
 
 static void test_timer_handles_millis_wraparound() {

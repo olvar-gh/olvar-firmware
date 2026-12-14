@@ -41,7 +41,7 @@ static void test_valid_settings_pass() {
 
 static void test_accepts_edge_device_ids() {
   const char* ok[] = {"abc", "0ab", "a--", "olvar-gateway2", "xolvar-gateway",
-                      "abcdefghijklmnopqrstuvwxyz012345"};  // 32 chars
+                      "abcdefghijklmnopqrstuvwxyz012345"};
   for (const char* id : ok) {
     Settings s = good();
     setId(s, id);
@@ -61,7 +61,7 @@ static void test_rejects_bad_device_ids() {
 
 static void test_rejects_33_char_device_id_without_terminator() {
   Settings s = good();
-  memset(s.device_id, 'a', sizeof(s.device_id));  // 33 chars, no NUL
+  memset(s.device_id, 'a', sizeof(s.device_id));
   assertRejected(s, "device_id must be 3-32 chars");
 }
 

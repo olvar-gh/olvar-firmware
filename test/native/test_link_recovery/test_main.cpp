@@ -19,7 +19,6 @@ static void test_wifi_retry_waits_for_a_continuous_outage() {
   TEST_ASSERT_FALSE(r.poll(WifiRetry::kDownMs + 1, false));
   TEST_ASSERT_TRUE(r.poll(2 * WifiRetry::kDownMs, false));
 
-  // Being up restarts the count.
   TEST_ASSERT_FALSE(r.poll(2 * WifiRetry::kDownMs + 10, true));
   TEST_ASSERT_FALSE(r.poll(3 * WifiRetry::kDownMs + 9, false));
   TEST_ASSERT_TRUE(r.poll(3 * WifiRetry::kDownMs + 10, false));
@@ -41,8 +40,8 @@ static void test_ladder_does_nothing_while_acks_arrive() {
 
 static void test_ladder_resets_wifi_then_repeats_then_restarts() {
   LinkRecovery l;
-  const uint32_t t0 = 5000;  // last ack
-  auto at = [&](uint32_t since) { return l.poll(t0 + since, since); };
+  const uint32_t lastAckMs = 5000;
+  auto at = [&](uint32_t since) { return l.poll(lastAckMs + since, since); };
   TEST_ASSERT_EQUAL(Action::None, at(LinkRecovery::kWifiResetMs - 1));
   TEST_ASSERT_EQUAL(Action::ResetWifi, at(LinkRecovery::kWifiResetMs));
   TEST_ASSERT_EQUAL(Action::None, at(LinkRecovery::kWifiResetMs + 1));
@@ -51,14 +50,13 @@ static void test_ladder_resets_wifi_then_repeats_then_restarts() {
   int resets = 2;
   uint32_t since = 2 * LinkRecovery::kWifiResetMs + 1000;
   for (; since < LinkRecovery::kRestartMs; since += 1000) resets += at(since) == Action::ResetWifi;
-  TEST_ASSERT_EQUAL(5, resets);  // at 100, 200, 300, 400, 500 s
+  TEST_ASSERT_EQUAL(5, resets);
   TEST_ASSERT_EQUAL(Action::Restart, at(LinkRecovery::kRestartMs));
 }
 
 static void test_ladder_starts_over_after_an_ack() {
   LinkRecovery l;
   TEST_ASSERT_EQUAL(Action::ResetWifi, l.poll(LinkRecovery::kWifiResetMs, LinkRecovery::kWifiResetMs));
-  // Acked shortly after the reset: the next outage gets its first reset after kWifiResetMs again.
   const uint32_t ack = LinkRecovery::kWifiResetMs + 10000;
   TEST_ASSERT_EQUAL(Action::None, l.poll(ack, 0));
   TEST_ASSERT_EQUAL(Action::None, l.poll(ack + LinkRecovery::kWifiResetMs - 1, LinkRecovery::kWifiResetMs - 1));
@@ -77,7 +75,8 @@ static void test_ip_parse_and_format() {
   uint32_t ip = 0;
   TEST_ASSERT_TRUE(olvar::parseIpv4("192.168.0.42", ip));
   TEST_ASSERT_EQUAL_HEX32(olvar::ipv4(192, 168, 0, 42), ip);
-  TEST_ASSERT_EQUAL_HEX32(0x2A00A8C0u, ip);  // network byte order, as lwIP and IPAddress hold it
+  constexpr uint32_t kLwipNetworkOrder = 0x2A00A8C0u;
+  TEST_ASSERT_EQUAL_HEX32(kLwipNetworkOrder, ip);
   char buf[16];
   TEST_ASSERT_TRUE(olvar::formatIpv4(ip, buf, sizeof buf));
   TEST_ASSERT_EQUAL_STRING("192.168.0.42", buf);
@@ -104,7 +103,6 @@ static void test_broker_memo_round_trip_and_host_match() {
   TEST_ASSERT_FALSE(olvar::formatBrokerMemo(0, "olvar-gw.local", memo, sizeof memo));
   TEST_ASSERT_FALSE(olvar::formatBrokerMemo(ip, "", memo, sizeof memo));
   TEST_ASSERT_FALSE(olvar::formatBrokerMemo(ip, "olvar-gw.local", memo, 10));
-  // The longest mq_host (63 chars) fits.
   char host[64];
   memset(host, 'h', 63);
   host[63] = '\0';
@@ -116,11 +114,11 @@ static void test_broker_uses_the_resolved_address_and_learns_it_on_connect() {
   const uint32_t a = olvar::ipv4(192, 168, 0, 42);
   TEST_ASSERT_EQUAL_HEX32(a, b.choose(a));
   TEST_ASSERT_EQUAL(Source::Resolved, b.source());
-  TEST_ASSERT_EQUAL_HEX32(0, b.known());  // not before the broker accepted it
+  TEST_ASSERT_EQUAL_HEX32(0, b.known());
   TEST_ASSERT_TRUE(b.connected());
   TEST_ASSERT_EQUAL_HEX32(a, b.known());
   TEST_ASSERT_EQUAL_HEX32(a, b.choose(a));
-  TEST_ASSERT_FALSE(b.connected());  // unchanged: nothing to write
+  TEST_ASSERT_FALSE(b.connected());
 }
 
 static void test_broker_falls_back_to_the_remembered_address() {
@@ -130,15 +128,14 @@ static void test_broker_falls_back_to_the_remembered_address() {
   TEST_ASSERT_EQUAL(Source::None, b.source());
   TEST_ASSERT_FALSE(b.connected());
 
-  b.remember(a);  // from NVS
+  b.remember(a);
   TEST_ASSERT_EQUAL_HEX32(a, b.choose(0));
   TEST_ASSERT_EQUAL(Source::Remembered, b.source());
   TEST_ASSERT_TRUE(b.failing());
-  TEST_ASSERT_FALSE(b.connected());  // already known: no NVS write
+  TEST_ASSERT_FALSE(b.connected());
   TEST_ASSERT_EQUAL_UINT32(2, b.failures());
   TEST_ASSERT_EQUAL_UINT32(1, b.fallbacks());
 
-  // The Pi got a new lease: once the name resolves again, the new address is learnt.
   const uint32_t moved = olvar::ipv4(192, 168, 0, 77);
   TEST_ASSERT_EQUAL_HEX32(moved, b.choose(moved));
   TEST_ASSERT_FALSE(b.failing());

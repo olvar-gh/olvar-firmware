@@ -4,14 +4,13 @@
 
 namespace {
 
-// Integer division of sum by count, rounded half away from zero.
 int32_t roundedMean(int64_t sum, int64_t count) {
   const int64_t half = count / 2;
   const int64_t q = sum >= 0 ? (sum + half) / count : -((-sum + half) / count);
   return static_cast<int32_t>(q);
 }
 
-}  // namespace
+}
 
 int32_t trimmedMean(int32_t* samples, size_t n, size_t trimEachSide) {
   if (samples == nullptr || n == 0) return 0;

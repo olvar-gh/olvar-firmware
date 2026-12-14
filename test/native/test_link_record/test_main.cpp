@@ -14,7 +14,7 @@ namespace {
 
 const LinkRecordNames kNames{"SW (software restart)", "CONNECTED", "BEACON_TIMEOUT"};
 
-}  // namespace
+}
 
 static void test_fresh_record_is_valid_and_empty() {
   LinkRecord r = olvar::newBootRecord(nullptr, 1);
@@ -27,6 +27,13 @@ static void test_fresh_record_is_valid_and_empty() {
   TEST_ASSERT_EQUAL_UINT32(0, r.mqttConnects);
 }
 
+static void test_rtc_v1_fnv1a_excludes_the_checksum_field() {
+  LinkRecord r = olvar::newBootRecord(nullptr, 1);
+  TEST_ASSERT_EQUAL_HEX32(0xD2939B19u, r.check);
+  r.check = 0;
+  TEST_ASSERT_EQUAL_HEX32(0xD2939B19u, olvar::linkRecordChecksum(r));
+}
+
 static void test_any_change_without_reseal_invalidates() {
   LinkRecord r = olvar::newBootRecord(nullptr, 3);
   r.wifiDrops = 2;
@@ -35,7 +42,7 @@ static void test_any_change_without_reseal_invalidates() {
   TEST_ASSERT_TRUE(olvar::linkRecordValid(r));
   r.magic ^= 1;
   olvar::sealLinkRecord(r);
-  TEST_ASSERT_FALSE(olvar::linkRecordValid(r));  // RTC garbage after power-up
+  TEST_ASSERT_FALSE(olvar::linkRecordValid(r));
 
   LinkRecord zero;
   memset(&zero, 0, sizeof zero);
@@ -53,7 +60,6 @@ static void test_supervisor_restarts_in_a_row_are_counted() {
   next.cause = static_cast<uint8_t>(RestartCause::Supervisor);
   LinkRecord third = olvar::newBootRecord(&next, 3);
   TEST_ASSERT_EQUAL_UINT32(2, third.restartChain);
-  // Any other ending breaks the chain.
   third.cause = static_cast<uint8_t>(RestartCause::Command);
   TEST_ASSERT_EQUAL_UINT32(0, olvar::newBootRecord(&third, 3).restartChain);
   third.cause = static_cast<uint8_t>(RestartCause::None);
@@ -116,6 +122,7 @@ static void test_reason_names() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_fresh_record_is_valid_and_empty);
+  RUN_TEST(test_rtc_v1_fnv1a_excludes_the_checksum_field);
   RUN_TEST(test_any_change_without_reseal_invalidates);
   RUN_TEST(test_supervisor_restarts_in_a_row_are_counted);
   RUN_TEST(test_format_names_every_field);

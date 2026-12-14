@@ -4,10 +4,7 @@
 
 namespace {
 
-// Charset/length part of isValidDeviceId() in ids.h (T2): ^[a-z0-9][a-z0-9-]{2,31}$.
-// validate() checks the reserved id separately so it can report that rule by name.
-// Kept local so settings.cpp doesn't depend on ids.* at link time.
-bool deviceIdOk(const char* id, size_t len) {
+bool validDeviceIdSyntax(const char* id, size_t len) {
   if (len < 3 || len > 32) return false;
   for (size_t i = 0; i < len; ++i) {
     const char c = id[i];
@@ -22,12 +19,11 @@ bool fail(const char** err, const char* msg) {
   return false;
 }
 
-}  // namespace
+}
 
 bool validate(const Settings& s, const char** err) {
-  // strnlen == sizeof means the buffer has no terminator: treat as invalid, never read past it.
   const size_t idLen = strnlen(s.device_id, sizeof(s.device_id));
-  if (idLen == sizeof(s.device_id) || !deviceIdOk(s.device_id, idLen)) {
+  if (idLen == sizeof(s.device_id) || !validDeviceIdSyntax(s.device_id, idLen)) {
     return fail(err, "device_id must be 3-32 chars of a-z, 0-9 or '-', starting with a letter or digit");
   }
   if (strcmp(s.device_id, "olvar-gateway") == 0) {

@@ -18,17 +18,17 @@ namespace {
 
 constexpr uint32_t kPeriod = OLVAR_INTERVAL_S * 1000UL;
 
-// Advances in 10 ms steps like loop() and returns the times at which due() fired.
 template <size_t N>
 size_t run(TelemetrySchedule& s, uint32_t from, uint32_t to, bool connected, uint32_t (&fired)[N]) {
+  constexpr uint32_t kLoopStepMs = 10;
   size_t n = 0;
-  for (uint32_t t = from; t != to; t += 10) {
+  for (uint32_t t = from; t != to; t += kLoopStepMs) {
     if (s.due(t, connected) && n < N) fired[n++] = t;
   }
   return n;
 }
 
-}  // namespace
+}
 
 static void test_first_telemetry_within_5_s_of_connect_then_every_60_s() {
   TelemetrySchedule s(kPeriod, 0);
