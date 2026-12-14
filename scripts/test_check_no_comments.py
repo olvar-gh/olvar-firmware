@@ -41,6 +41,15 @@ auto value = 1'000;
                 literal = f'auto value = {prefix}"x(" /* data */ // )x";'
                 self.assertEqual(self.scan("sensor.cpp", literal), [])
 
+    def test_digit_separators_do_not_hide_trailing_comments(self):
+        for number in ("0x1.a'bp0", "0x.F'Fp-2", "0X1.2'A'Fp+1", "1.2'3e-1'0", ".1'2", "1'000"):
+            with self.subTest(number=number):
+                source = f"constexpr double gain = {number}; // sensor's gain"
+                self.assertEqual(self.check_tracked("sensor.cpp", source),
+                                 (1, ["sensor.cpp:1: forbidden comment"]))
+                source = f"auto n = {number}; /* note */ auto c = '/';"
+                self.assertEqual(self.scan("sensor.cpp", source), [(1, "forbidden comment")])
+
     def test_c_and_cpp_report_each_comment_at_its_start(self):
         source = 'int n; /* a\n b */ /** c */\n"//" // d\n/\\\n/ e'
         for name in ("x.c", "x.h", "x.cpp"):
@@ -112,6 +121,21 @@ auto value = 1'000;
                 self.assertEqual(self.check_tracked(name, source), (1, [
                     f"{name}:1: shebang", f"{name}:2: forbidden comment",
                 ]))
+
+    def test_env_with_attached_split_string(self):
+        for args in (
+            "-Sbash -eu", "-S/bin/sh -e", '-S"bash" -eu', "--split-string=bash -eu",
+            r"-Sbash\_-eu", "-S-u APP bash -eu", "-iSbash -eu",
+        ):
+            with self.subTest(args=args):
+                source = f"#!/usr/bin/env {args}\n# note\necho ok\n"
+                self.assertEqual(self.check_tracked("tools/run", source), (1, [
+                    "tools/run:1: shebang", "tools/run:2: forbidden comment",
+                ]))
+        source = '#!/usr/bin/env -Spython3 -u\nprint("#")\n# note\n'
+        self.assertEqual(self.check_tracked("scripts/run", source), (1, [
+            "scripts/run:1: shebang", "scripts/run:3: forbidden comment",
+        ]))
 
     def test_sourced_shell_files_need_no_shebang(self):
         for name in (

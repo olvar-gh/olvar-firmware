@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import tokenize
 from bisect import bisect_left
@@ -10,6 +11,7 @@ from pathlib import Path
 
 CPP_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".ipp", ".ino"}
 SHEBANG = re.compile(r"^#![ \t]*/[^\n#]+(?:\n|$)")
+ENV_SPLIT_OPTION = re.compile(r"^-(?:[0iv]*S|-split-string=)")
 SHELLS = {"sh", "bash", "dash", "ash", "ksh", "zsh", "fish", "tcsh", "csh"}
 SHELL_SUFFIXES = {f".{shell}" for shell in SHELLS}
 SHELL_STARTUP_FILES = {f"{shell}rc" for shell in SHELLS} | {
@@ -33,7 +35,7 @@ CPP_LINE_SPLICE = re.compile(r"\\[ \t\v\f]*\n")
 CPP_TOKEN = re.compile(
     r'\b(?:u8|[uUL])?R"(?P<tag>[^\s()\\]{0,16})\('
     r'|"(?:\\.|[^"\\\n])*"'
-    r"|\b\d[\w']*"
+    r"|(?:\b\d|\.\d)(?:[eEpP][+-]|'?\w|\.)*"
     r"|'(?:\\.|[^'\\\n])*'"
     r"|(?P<comment>//[^\n]*|/\*.*?(?:\*/|\Z))",
     re.DOTALL,
@@ -103,9 +105,17 @@ def language(path):
 def script_language(source):
     if not source.startswith("#!"):
         return None
-    for word in source.partition("\n")[0][2:].split():
+    command_line = source.partition("\n")[0][2:].replace(r"\_", " ")
+    words = iter(shlex.split(command_line))
+    for word in words:
+        word = ENV_SPLIT_OPTION.sub("", word)
+        if word in {"-u", "--unset", "-C", "--chdir", "-P", "--argv0"}:
+            next(words, None)
+            continue
+        if not word or word.startswith("-") or "=" in word:
+            continue
         command = Path(word).name
-        if command == "env" or word.startswith("-") or "=" in word:
+        if command == "env":
             continue
         if command in SHELLS:
             return "shell"
@@ -155,7 +165,7 @@ def main():
                 print(f"{path}:{number}: {result}")
                 if result not in {"shebang", "directive"}:
                     failed = True
-        except (OSError, UnicodeError, SyntaxError, tokenize.TokenError) as error:
+        except (OSError, ValueError, SyntaxError, tokenize.TokenError) as error:
             print(f"{path}: {error}")
             failed = True
     return int(failed)
