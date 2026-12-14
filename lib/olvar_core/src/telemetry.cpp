@@ -1,24 +1,27 @@
 #include "telemetry.h"
 
 #include <ArduinoJson.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 namespace {
 
-// Longest %.Nf of a finite float (~3.4e38) is 39 digits + sign + "." + 2 dp.
+constexpr int kClimateDecimals = 2;
+constexpr int kLuxDecimals = 1;
+constexpr size_t kMaxIntegerDigits = FLT_MAX_10_EXP + 1;
 constexpr size_t kNumBuf = 48;
+static_assert(kNumBuf >= kMaxIntegerDigits + sizeof("-.") + kClimateDecimals);
+static_assert(kNumBuf >= kMaxIntegerDigits + sizeof("-.") + kLuxDecimals);
 
-// Formats v with at most `decimals` decimal places (half away from zero),
-// trailing zeros trimmed, and never "-0". Writes "" for non-finite values.
 void formatFixed(float v, int decimals, char (&out)[kNumBuf]) {
   out[0] = '\0';
   if (!isfinite(v)) return;
   double scale = 1;
   for (int i = 0; i < decimals; ++i) scale *= 10;
   double rounded = round(static_cast<double>(v) * scale) / scale;
-  if (rounded == 0) rounded = 0;  // turns -0.0 into 0.0
+  if (rounded == 0) rounded = 0;
   snprintf(out, kNumBuf, "%.*f", decimals, rounded);
   if (strchr(out, '.') == nullptr) return;
   size_t len = strlen(out);
@@ -35,7 +38,7 @@ void setFloat(JsonDocument& doc, const char* key, const OptF& f, int decimals, c
   }
 }
 
-}  // namespace
+}
 
 const char* climateSensorId(ClimateKind k) {
   switch (k) {
@@ -57,9 +60,9 @@ size_t buildTelemetryJson(const Reading& r, const Meta& m, char* out, size_t cap
   doc["boot_id"] = m.boot_id;
   doc["seq"] = m.seq;
   doc["uptime_ms"] = m.uptime_ms;
-  setFloat(doc, "temperature_c", r.temperature_c, 2, temperature);
-  setFloat(doc, "humidity_pct", r.humidity_pct, 2, humidity);
-  setFloat(doc, "lux", r.lux, 1, lux);
+  setFloat(doc, "temperature_c", r.temperature_c, kClimateDecimals, temperature);
+  setFloat(doc, "humidity_pct", r.humidity_pct, kClimateDecimals, humidity);
+  setFloat(doc, "lux", r.lux, kLuxDecimals, lux);
   if (r.soil_raw.ok) {
     doc["soil_raw"] = r.soil_raw.v;
   } else {
@@ -71,6 +74,6 @@ size_t buildTelemetryJson(const Reading& r, const Meta& m, char* out, size_t cap
 
   if (doc.overflowed()) return 0;
   size_t len = measureJson(doc);
-  if (len >= cap) return 0;  // never emit truncated JSON
+  if (len >= cap) return 0;
   return serializeJson(doc, out, cap);
 }

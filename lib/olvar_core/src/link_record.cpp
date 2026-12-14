@@ -7,12 +7,13 @@
 namespace olvar {
 
 uint32_t linkRecordChecksum(const LinkRecord& r) {
-  // FNV-1a over every byte before `check`.
+  constexpr uint32_t kFnv1aOffsetBasis = 2166136261u;
+  constexpr uint32_t kFnv1aPrime = 16777619u;
   const auto* p = reinterpret_cast<const uint8_t*>(&r);
-  uint32_t h = 2166136261u;
+  uint32_t h = kFnv1aOffsetBasis;
   for (size_t i = 0; i < offsetof(LinkRecord, check); ++i) {
     h ^= p[i];
-    h *= 16777619u;
+    h *= kFnv1aPrime;
   }
   return h;
 }
@@ -25,7 +26,7 @@ bool linkRecordValid(const LinkRecord& r) {
 
 LinkRecord newBootRecord(const LinkRecord* prev, uint8_t resetReason) {
   LinkRecord r;
-  memset(&r, 0, sizeof r);  // padding too, so the checksum is deterministic
+  memset(&r, 0, sizeof r);
   r.magic = kLinkRecordMagic;
   r.version = kLinkRecordVersion;
   r.resetReason = resetReason;
@@ -49,7 +50,6 @@ const char* restartCauseName(uint8_t cause) {
 }
 
 const char* mqttReasonName(uint8_t reason) {
-  // espMqttClientTypes::DisconnectReason
   switch (reason) {
     case 0: return "USER_OK";
     case 1: return "MQTT_UNACCEPTABLE_PROTOCOL_VERSION";
@@ -86,7 +86,7 @@ struct Writer {
   }
 };
 
-}  // namespace
+}
 
 bool formatLinkRecord(const LinkRecord& r, const LinkRecordNames& names, const char* indent, char* out,
                       size_t cap) {
@@ -109,4 +109,4 @@ bool formatLinkRecord(const LinkRecord& r, const LinkRecordNames& names, const c
   return w.ok;
 }
 
-}  // namespace olvar
+}

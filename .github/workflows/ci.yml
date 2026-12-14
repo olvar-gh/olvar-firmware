@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # scripts/version.py needs the git hash
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -23,9 +23,17 @@ jobs:
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini', 'lib/olvar_core/library.json') }}
       - name: Install PlatformIO Core
         run: pip install platformio==6.1.19
-      - name: No em dashes (project rule)
+      - name: Check code and configuration for comments
         run: |
-          ! git grep -n "$(printf '\342\200\224')"
+          python -m unittest
+          python scripts/check_no_comments.py
+      - name: No em dashes or middle dots
+        run: |
+          if git grep -I -n -e "$(printf '\342\200\224')" -e "$(printf '\302\267')"; then
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
       - name: Contract fixture matches the schema
         run: |
           pip install jsonschema==4.23.0

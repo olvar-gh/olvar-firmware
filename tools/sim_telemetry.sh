@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# Simulates one Olvar ESP32 so the gateway can be developed without hardware.
-# Publishes the telemetry contract (docs/PLAN.md §4.1, docs/contract/telemetry.schema.json)
-# to olvar/v1/<DEVICE>/telemetry with QoS 1, logged in as the device user.
-#
-# Usage:
-#   HOST=… DEVICE=… PASS=… [PORT=1883] [INTERVAL=60] [REBOOT_EVERY=0] [NULL_EVERY=0] [COUNT=0] \
-#     [CLIMATE=sht31] \
-#     tools/sim_telemetry.sh
-#
-#   REBOOT_EVERY=n  every n messages: new boot_id, seq and uptime_ms restart at 0
-#   NULL_EVERY=n    every nth message has temperature_c = null (sensor read failure)
-#   COUNT=n         stop after n messages (0 = run until Ctrl-C)
-#   CLIMATE=name    climate_sensor value: sht31 (default), dht11, or none to omit the field
-#
-# Needs mosquitto_pub (brew install mosquitto / apt install mosquitto-clients) and openssl.
-# Note: PASS is passed to mosquitto_pub on its command line, so other local users can see it in ps.
 set -euo pipefail
 
 : "${HOST:?set HOST to the broker host}"
@@ -51,7 +35,6 @@ TELEMETRY_TOPIC="olvar/v1/$DEVICE/telemetry"
 STATUS_TOPIC="olvar/v1/$DEVICE/status"
 
 pub() {
-  # $1 = topic, $2 = payload, rest = extra mosquitto_pub flags
   local topic="$1" payload="$2"
   shift 2
   mosquitto_pub -h "$HOST" -p "$PORT" -i "$DEVICE" -u "$DEVICE" -P "$PASS" -q 1 "$@" -t "$topic" -m "$payload"
@@ -64,8 +47,7 @@ new_boot() {
   echo "boot_id=$boot_id" >&2
 }
 
-# Random walk of an integer in hundredths, clamped to [lo, hi].
-walk() {
+bounded_walk() {
   local value="$1" step="$2" lo="$3" hi="$4"
   value=$((value + RANDOM % (2 * step + 1) - step))
   ((value < lo)) && value=$lo
@@ -73,8 +55,12 @@ walk() {
   echo "$value"
 }
 
-# Hundredths -> decimal string with 2 dp (values here are always >= 0).
-centi() { printf '%d.%02d' $(($1 / 100)) $(($1 % 100)); }
+format_hundredths() { printf '%d.%02d' $(($1 / 100)) $(($1 % 100)); }
+
+sleep_interruptibly() {
+  sleep "$1" &
+  wait $!
+}
 
 shutdown() {
   trap - INT TERM
@@ -84,26 +70,26 @@ shutdown() {
 }
 trap shutdown INT TERM
 
-temp=2300 hum=5000 lux=30000 soil=2200 # temp/hum/lux in hundredths
+temp_hundredths=2300 humidity_hundredths=5000 lux_hundredths=30000 soil=2200
 sent=0
 new_boot
 pub "$STATUS_TOPIC" online -r
 
 while :; do
-  temp=$(walk "$temp" 15 1500 3500)
-  hum=$(walk "$hum" 50 2000 9000)
-  lux=$(walk "$lux" 2000 0 2000000)
-  soil=$(walk "$soil" 10 1200 3000)
+  temp_hundredths=$(bounded_walk "$temp_hundredths" 15 1500 3500)
+  humidity_hundredths=$(bounded_walk "$humidity_hundredths" 50 2000 9000)
+  lux_hundredths=$(bounded_walk "$lux_hundredths" 2000 0 2000000)
+  soil=$(bounded_walk "$soil" 10 1200 3000)
   rssi=$((-50 - RANDOM % 26))
   uptime_ms=$(((SECONDS - boot_started) * 1000))
 
-  temp_json="$(centi "$temp")"
+  temp_json="$(format_hundredths "$temp_hundredths")"
   if ((NULL_EVERY > 0)) && (((sent + 1) % NULL_EVERY == 0)); then
     temp_json=null
   fi
-  lux_tenths=$(((lux + 5) / 10))
+  lux_tenths=$(((lux_hundredths + 5) / 10))
   payload=$(printf '{"device_id":"%s","boot_id":"%s","seq":%d,"uptime_ms":%d,"temperature_c":%s,"humidity_pct":%s,"lux":%d.%d,"soil_raw":%d%s,"rssi_dbm":%d,"fw":"%s"}' \
-    "$DEVICE" "$boot_id" "$seq" "$uptime_ms" "$temp_json" "$(centi "$hum")" \
+    "$DEVICE" "$boot_id" "$seq" "$uptime_ms" "$temp_json" "$(format_hundredths "$humidity_hundredths")" \
     $((lux_tenths / 10)) $((lux_tenths % 10)) "$soil" "$climate_json" "$rssi" "$FW")
 
   pub "$TELEMETRY_TOPIC" "$payload"
@@ -118,6 +104,5 @@ while :; do
     new_boot
     pub "$STATUS_TOPIC" online -r
   fi
-  sleep "$INTERVAL" &
-  wait $! # so Ctrl-C is handled immediately, not after the sleep
+  sleep_interruptibly "$INTERVAL"
 done

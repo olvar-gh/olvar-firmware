@@ -1,4 +1,3 @@
-// Native tests for buildTelemetryJson (docs/PLAN.md §6 T2).
 #include <ArduinoJson.h>
 #include <math.h>
 #include <stdio.h>
@@ -14,7 +13,6 @@ void tearDown() {}
 
 namespace {
 
-// The reading/meta that produce docs/contract/telemetry.example.json.
 Reading exampleReading() {
   Reading r;
   r.temperature_c = {true, 23.41f};
@@ -49,7 +47,6 @@ void parse(const std::string& json, JsonDocument& doc) {
   TEST_ASSERT_TRUE_MESSAGE(!err, err.c_str());
 }
 
-// test/native/test_telemetry/test_main.cpp -> docs/contract/telemetry.example.json
 std::string readExampleFixture() {
   std::string path = __FILE__;
   size_t at = path.rfind("test/native/test_telemetry/");
@@ -69,7 +66,7 @@ const char* const kKeys[] = {"device_id",    "boot_id", "seq",      "uptime_ms",
                              "humidity_pct", "lux",     "soil_raw", "climate_sensor", "rssi_dbm",
                              "fw"};
 
-}  // namespace
+}
 
 static void test_example_matches_contract_fixture() {
   std::string json = build(exampleReading(), exampleMeta());
@@ -77,7 +74,6 @@ static void test_example_matches_contract_fixture() {
   parse(json, got);
   parse(readExampleFixture(), want);
   TEST_ASSERT_TRUE_MESSAGE(got == want, json.c_str());
-  // Same key order and formatting as the fixture, byte for byte.
   std::string fixture = readExampleFixture();
   while (!fixture.empty() && (fixture.back() == '\n' || fixture.back() == '\r')) fixture.pop_back();
   TEST_ASSERT_EQUAL_STRING(fixture.c_str(), json.c_str());
@@ -124,7 +120,6 @@ static void test_climate_sensor_omitted_when_none_found() {
   Reading r = exampleReading();
   r.climate_sensor = ClimateKind::None;
   std::string json = build(r, exampleMeta());
-  // Omitted, never null, so an old gateway sees exactly the pre-climate_sensor payload.
   TEST_ASSERT_NULL(strstr(json.c_str(), "climate_sensor"));
   JsonDocument doc;
   parse(json, doc);
@@ -132,7 +127,6 @@ static void test_climate_sensor_omitted_when_none_found() {
 }
 
 static void test_climate_sensor_kept_when_reading_fails() {
-  // The sensor is known but this read failed: values null, the sensor still named.
   Reading r;
   r.climate_sensor = ClimateKind::Dht11;
   JsonDocument doc;
@@ -142,7 +136,7 @@ static void test_climate_sensor_kept_when_reading_fails() {
 }
 
 static void test_failed_fields_are_null() {
-  Reading r;  // every ok=false
+  Reading r;
   std::string json = build(r, exampleMeta());
   JsonDocument doc;
   parse(json, doc);
@@ -150,7 +144,6 @@ static void test_failed_fields_are_null() {
   TEST_ASSERT_TRUE(doc["humidity_pct"].isNull());
   TEST_ASSERT_TRUE(doc["lux"].isNull());
   TEST_ASSERT_TRUE(doc["soil_raw"].isNull());
-  // The keys are present with an explicit null, not missing.
   TEST_ASSERT_NOT_NULL(strstr(json.c_str(), "\"temperature_c\":null"));
   TEST_ASSERT_NOT_NULL(strstr(json.c_str(), "\"humidity_pct\":null"));
   TEST_ASSERT_NOT_NULL(strstr(json.c_str(), "\"lux\":null"));
@@ -185,7 +178,7 @@ static void test_decimal_places() {
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"humidity_pct\":0,"), json.c_str());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"lux\":312.5,"), json.c_str());
 
-  r.temperature_c = {true, -5.125f};  // exact in binary: half away from zero
+  r.temperature_c = {true, -5.125f};
   r.humidity_pct = {true, 100.0f};
   r.lux = {true, 0.04f};
   json = build(r, exampleMeta());
@@ -193,7 +186,7 @@ static void test_decimal_places() {
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"humidity_pct\":100,"), json.c_str());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"lux\":0,"), json.c_str());
 
-  r.lux = {true, 65535.0f * 7};  // large but finite: plain number, no exponent
+  r.lux = {true, 65535.0f * 7};
   json = build(r, exampleMeta());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"lux\":458745,"), json.c_str());
 }
@@ -210,11 +203,15 @@ static void test_integer_fields_full_range() {
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"uptime_ms\":4294967295,"), json.c_str());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"soil_raw\":0,"), json.c_str());
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"rssi_dbm\":-127,"), json.c_str());
+  r.soil_raw = {true, 4095};
+  json = build(r, m);
+  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json.c_str(), "\"soil_raw\":4095,"), json.c_str());
 }
 
 static void test_longest_realistic_payload_fits_mqtt_buffer() {
   Meta m = exampleMeta();
-  m.device_id = "olvar-0123456789abcdef0123456789";  // 32 chars, the longest valid id
+  m.device_id = "olvar-0123456789abcdef0123456789";
+  TEST_ASSERT_EQUAL_size_t(32, strlen(m.device_id));
   m.seq = 4294967295u;
   m.uptime_ms = 4294967295u;
   m.rssi_dbm = {true, -127};
@@ -225,20 +222,18 @@ static void test_longest_realistic_payload_fits_mqtt_buffer() {
   r.lux = {true, 65535.9f};
   r.soil_raw = {true, 4095};
   r.climate_sensor = ClimateKind::Sht31;
-  // MqttLink::payload_ is char[320].
-  char out[320];
-  TEST_ASSERT_GREATER_THAN(0, buildTelemetryJson(r, m, out, sizeof(out)));
+  char mqttPayload[320];
+  TEST_ASSERT_GREATER_THAN(0, buildTelemetryJson(r, m, mqttPayload, sizeof(mqttPayload)));
 }
 
 static void test_returns_zero_when_buffer_too_small() {
   std::string full = build(exampleReading(), exampleMeta());
   char out[512];
-  // Exactly enough: length + NUL.
   TEST_ASSERT_EQUAL(full.size(), buildTelemetryJson(exampleReading(), exampleMeta(), out, full.size() + 1));
   for (size_t cap : {full.size(), full.size() - 1, static_cast<size_t>(10), static_cast<size_t>(1)}) {
     memset(out, 'x', sizeof(out));
     TEST_ASSERT_EQUAL(0, buildTelemetryJson(exampleReading(), exampleMeta(), out, cap));
-    TEST_ASSERT_EQUAL_CHAR('\0', out[0]);  // no truncated JSON left behind
+    TEST_ASSERT_EQUAL_CHAR('\0', out[0]);
   }
   TEST_ASSERT_EQUAL(0, buildTelemetryJson(exampleReading(), exampleMeta(), out, 0));
   TEST_ASSERT_EQUAL(0, buildTelemetryJson(exampleReading(), exampleMeta(), nullptr, 512));

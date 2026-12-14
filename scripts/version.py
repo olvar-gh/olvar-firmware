@@ -1,15 +1,13 @@
-# PlatformIO pre-script: defines OLVAR_FW_VERSION as "<custom_fw_version>+<git short hash>",
-# e.g. "0.1.0+a1b2c3d". Falls back to the bare version when git is unavailable.
 import subprocess
 
-Import("env")  # noqa: F821 (provided by PlatformIO/SCons)
+Import("env")
 
-version = env.GetProjectOption("custom_fw_version")  # noqa: F821
+version = env.GetProjectOption("custom_fw_version")
 try:
     short_hash = (
         subprocess.check_output(
             ["git", "rev-parse", "--short=7", "HEAD"],
-            cwd=env.subst("$PROJECT_DIR"),  # noqa: F821
+            cwd=env.subst("$PROJECT_DIR"),
             stderr=subprocess.DEVNULL,
         )
         .decode()
@@ -19,4 +17,4 @@ try:
 except (OSError, subprocess.CalledProcessError):
     fw = version
 
-env.Append(CPPDEFINES=[("OLVAR_FW_VERSION", env.StringifyMacro(fw))])  # noqa: F821
+env.Append(CPPDEFINES=[("OLVAR_FW_VERSION", env.StringifyMacro(fw))])

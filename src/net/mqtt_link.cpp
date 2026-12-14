@@ -15,6 +15,8 @@ namespace {
 constexpr char kOnline[] = "online";
 constexpr char kOffline[] = "offline";
 constexpr char kLocalSuffix[] = ".local";
+constexpr uint32_t kOfflineTaskStackBytes = 3072;
+constexpr UBaseType_t kOfflineTaskPriority = 1;
 
 bool copy(char* out, size_t cap, const char* in) {
   if (in == nullptr) return false;
@@ -29,7 +31,7 @@ bool isLocalName(const char* host) {
 
 uint32_t rand01k() { return esp_random() % 1000; }
 
-}  // namespace
+}
 
 MqttLink::MqttLink() : session_(millis()) {}
 
@@ -43,7 +45,7 @@ bool MqttLink::begin(const Config& cfg) {
   }
   port_ = cfg.port;
   session_ = MqttSession(millis());
-  if (!parseIpv4(host_, hostIp_)) hostIp_ = 0;
+  if (!parseIpv4(host_, literalHostIp_)) literalHostIp_ = 0;
   broker_ = BrokerAddress();
   broker_.remember(cfg.rememberedIp);
   onBrokerIp_ = cfg.onBrokerIp;
@@ -53,7 +55,6 @@ bool MqttLink::begin(const Config& cfg) {
       .setCleanSession(true)
       .setKeepAlive(kKeepAliveS)
       .setWill(statusTopic_, 1, true, kOffline);
-  // Runs in espMqttClient's own task: only record, loop() acts on it.
   client_.onPublish([this](uint16_t id) { acks_.record(id); });
   client_.onDisconnect([this](espMqttClientTypes::DisconnectReason reason) {
     disconnectReason_ = static_cast<uint8_t>(reason);
@@ -61,18 +62,16 @@ bool MqttLink::begin(const Config& cfg) {
   return true;
 }
 
+void MqttLink::restartMdns() {
+  if (mdnsStarted_) MDNS.end();
+  mdnsStarted_ = false;
+  mdnsStale_ = false;
+}
+
 uint32_t MqttLink::resolve() {
-  if (mdnsStale_ || broker_.mdnsRestartDue()) {
-    // mDNS is restarted after a Wi-Fi reconnect and after repeated failed lookups, in case
-    // the responder lost its socket with the old association.
-    if (mdnsStarted_) MDNS.end();
-    mdnsStarted_ = false;
-    mdnsStale_ = false;
-  }
+  if (mdnsStale_ || broker_.mdnsRestartDue()) restartMdns();
   IPAddress ip;
   if (isLocalName(host_)) {
-    // Resolved here with an explicit timeout. The query blocks loop() for up to
-    // kMdnsTimeoutMs, once per attempt, which the backoff keeps rare.
     if (!mdnsStarted_) mdnsStarted_ = MDNS.begin(deviceId_);
     char name[sizeof host_];
     strlcpy(name, host_, strlen(host_) - (sizeof(kLocalSuffix) - 1) + 1);
@@ -80,14 +79,13 @@ uint32_t MqttLink::resolve() {
   } else if (!WiFi.hostByName(host_, ip)) {
     ip = IPAddress();
   }
-  // Only IPv4 is remembered; an IPv6-only answer counts as a failed lookup.
   if (ip.type() != IPv4) return 0;
   return static_cast<uint32_t>(ip);
 }
 
 bool MqttLink::brokerIp(IPAddress& out) {
-  if (hostIp_ != 0) {
-    out = IPAddress(hostIp_);
+  if (literalHostIp_ != 0) {
+    out = IPAddress(literalHostIp_);
     return true;
   }
   const uint32_t ip = broker_.choose(resolve());
@@ -103,12 +101,7 @@ bool MqttLink::brokerIp(IPAddress& out) {
 }
 
 bool MqttLink::startConnect() {
-  // espMqttClient keeps unacked QoS 1 PUBLISH packets across a disconnect (_clearQueue(0))
-  // and even after a clean-session CONNACK (_clearQueue(1)), so without this it would resend
-  // old telemetry after a reconnect and the gateway would stamp it with the wrong time.
   client_.clearQueue(true);
-  // Always dial an address: the client task would otherwise do its own DNS lookup, and a
-  // failed lookup there looks like any other TCP failure, with no fallback.
   IPAddress ip;
   if (!brokerIp(ip)) return false;
   client_.setServer(ip, port_);
@@ -161,8 +154,6 @@ void MqttLink::loop(bool wifiUp) {
 }
 
 bool MqttLink::publishTelemetry(const Reading& r, uint32_t uptimeMs, OptI rssi) {
-  // client_.connected() too: the library is built with EMC_ALLOW_NOT_CONNECTED_PUBLISH, so
-  // it would accept and queue a publish while disconnected or still connecting.
   if (!session_.canPublish() || !client_.connected()) {
     session_.skipped();
     return false;
@@ -188,14 +179,11 @@ void MqttLink::publishOfflineTask(void* arg) {
   vTaskDelete(nullptr);
 }
 
-void MqttLink::goOffline() {
+void MqttLink::goOfflineBeforeRestart() {
   const uint32_t start = millis();
-  // publish() waits forever for the client's semaphore, which its task holds through a
-  // blocking socket write (up to ~10 s under TCP backpressure), so it runs in a helper task
-  // and only the wait here is bounded. If the task cannot start, the will still says offline.
   offlinePublished_ = false;
-  if (client_.connected() &&
-      xTaskCreate(publishOfflineTask, "mqtt_offline", 3072, this, 1, nullptr) == pdPASS) {
+  if (client_.connected() && xTaskCreate(publishOfflineTask, "mqtt_offline", kOfflineTaskStackBytes,
+                                         this, kOfflineTaskPriority, nullptr) == pdPASS) {
     while (millis() - start < kGoOfflineMs) {
       if (offlinePublished_ && (offlineId_ == 0 || acks_.take(offlineId_))) break;
       delay(10);
@@ -205,4 +193,4 @@ void MqttLink::goOffline() {
   while (!client_.disconnected() && millis() - start < kGoOfflineMs) delay(10);
 }
 
-}  // namespace olvar
+}

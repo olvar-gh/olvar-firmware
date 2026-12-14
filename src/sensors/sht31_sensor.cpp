@@ -4,6 +4,10 @@
 
 namespace olvar {
 
+namespace {
+constexpr bool kFastLowRepeatability = false;
+}
+
 Sht31Sensor::Sht31Sensor(I2cBus& bus, uint8_t addr) : bus_(bus), addr_(addr), sht_(addr, &bus.wire()) {}
 
 bool Sht31Sensor::begin() {
@@ -17,11 +21,10 @@ TempHumidity Sht31Sensor::read() {
     bus_.reportResult(false);
     return r;
   }
-  // fast=false: high-repeatability command (0x2400, no clock stretching) and CRC check.
-  bool ok = sht_.read(false);
+  bool ok = sht_.read(kFastLowRepeatability);
   bus_.reportResult(ok);
   if (!ok) {
-    started_ = false;  // re-init after a replug or bus recovery
+    started_ = false;
     return r;
   }
   float t = sht_.getTemperature();
@@ -31,4 +34,4 @@ TempHumidity Sht31Sensor::read() {
   return r;
 }
 
-}  // namespace olvar
+}

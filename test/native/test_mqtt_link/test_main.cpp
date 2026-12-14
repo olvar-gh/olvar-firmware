@@ -15,12 +15,12 @@ void tearDown() {}
 namespace {
 
 constexpr uint32_t kMid = 500;
+constexpr int64_t kSkipped = -1;
 
-// Mirrors MqttLink::publishTelemetry's bookkeeping: returns the seq sent, or -1 if skipped.
 int64_t publish(MqttSession& s, bool clientAccepts = true, uint32_t now = 0) {
   if (!s.canPublish() || !clientAccepts) {
     s.skipped();
-    return -1;
+    return kSkipped;
   }
   const uint32_t seq = s.seq();
   s.handedOff(now);
@@ -34,7 +34,7 @@ void bringUp(MqttSession& s, uint32_t now) {
   TEST_ASSERT_EQUAL(Action::None, s.poll(now, true, true, false, kMid));
 }
 
-}  // namespace
+}
 
 static void test_first_connect_waits_for_wifi() {
   MqttSession s(0);
@@ -60,15 +60,15 @@ static void test_online_is_published_on_every_connect_until_accepted() {
 
 static void test_publish_only_while_connected_and_skips_use_no_seq() {
   MqttSession s(0);
-  TEST_ASSERT_EQUAL(-1, publish(s));
-  TEST_ASSERT_EQUAL(-1, publish(s));
+  TEST_ASSERT_EQUAL(kSkipped, publish(s));
+  TEST_ASSERT_EQUAL(kSkipped, publish(s));
   TEST_ASSERT_EQUAL_UINT32(2, s.skippedCount());
   TEST_ASSERT_EQUAL_UINT32(0, s.seq());
 
   bringUp(s, 0);
   TEST_ASSERT_EQUAL(0, publish(s));
   TEST_ASSERT_EQUAL(1, publish(s));
-  TEST_ASSERT_EQUAL(-1, publish(s, false));
+  TEST_ASSERT_EQUAL(kSkipped, publish(s, false));
   TEST_ASSERT_EQUAL(2, publish(s));
   TEST_ASSERT_EQUAL_UINT32(3, s.skippedCount());
 }
@@ -77,7 +77,7 @@ static void test_still_connecting_is_not_publishable() {
   MqttSession s(0);
   s.poll(0, true, false, true, kMid);
   TEST_ASSERT_FALSE(s.canPublish());
-  TEST_ASSERT_EQUAL(-1, publish(s));
+  TEST_ASSERT_EQUAL(kSkipped, publish(s));
 }
 
 static void test_message_in_flight_at_disconnect_keeps_its_seq() {
@@ -85,7 +85,7 @@ static void test_message_in_flight_at_disconnect_keeps_its_seq() {
   bringUp(s, 0);
   TEST_ASSERT_EQUAL(0, publish(s));
   s.acked(1);
-  TEST_ASSERT_EQUAL(1, publish(s));  // never acked: in flight when the broker goes away
+  TEST_ASSERT_EQUAL(1, publish(s));
 
   TEST_ASSERT_EQUAL(Action::Discard, s.poll(100, true, false, false, kMid));
   TEST_ASSERT_FALSE(s.canPublish());
@@ -109,7 +109,7 @@ static void test_two_minute_outage_skips_intervals_without_gaps_beyond_in_flight
   TEST_ASSERT_EQUAL(Action::Discard, s.poll(now, true, false, true, kMid));
   for (int i = 0; i < 2; ++i, now += 60000) {
     s.poll(now, true, false, true, kMid);
-    TEST_ASSERT_EQUAL(-1, publish(s));
+    TEST_ASSERT_EQUAL(kSkipped, publish(s));
     if (s.state() == State::Connecting) s.poll(now + 5, true, false, true, kMid);
   }
   TEST_ASSERT_EQUAL_UINT32(2, s.skippedCount());
@@ -177,16 +177,16 @@ static void test_stuck_connect_is_aborted_once() {
 static void test_unacked_message_drops_a_session_the_client_still_reports_connected() {
   MqttSession s(0);
   bringUp(s, 0);
-  TEST_ASSERT_EQUAL(0, publish(s, true, 1000));
-  TEST_ASSERT_EQUAL(1, publish(s, true, 20000));  // the timeout counts from the oldest unacked one
-  const uint32_t due = 1000 + MqttSession::kAckTimeoutMs;
+  constexpr uint32_t kOldestUnackedMs = 1000;
+  TEST_ASSERT_EQUAL(0, publish(s, true, kOldestUnackedMs));
+  TEST_ASSERT_EQUAL(1, publish(s, true, 20000));
+  const uint32_t due = kOldestUnackedMs + MqttSession::kAckTimeoutMs;
   TEST_ASSERT_EQUAL(Action::None, s.poll(due - 1, true, true, false, kMid));
   TEST_ASSERT_EQUAL(Action::Discard, s.poll(due, true, true, false, kMid));
   TEST_ASSERT_FALSE(s.canPublish());
   TEST_ASSERT_EQUAL_UINT32(1, s.ackTimeouts());
   TEST_ASSERT_EQUAL_UINT32(1, s.drops());
 
-  // A new session starts with nothing outstanding: no instant second timeout.
   TEST_ASSERT_EQUAL(Action::None, s.poll(due + 5, true, false, false, kMid));
   TEST_ASSERT_EQUAL(Action::Connect, s.poll(due + 1000, true, false, true, kMid));
   TEST_ASSERT_EQUAL(Action::PublishOnline, s.poll(due + 1100, true, true, false, kMid));
@@ -213,7 +213,7 @@ static void test_ack_clock_survives_reconnects_and_counts_drops() {
   s.acked(2000);
   TEST_ASSERT_EQUAL(Action::Discard, s.poll(3000, true, false, true, kMid));
   TEST_ASSERT_EQUAL(Action::Connect, s.poll(4000, true, false, true, kMid));
-  TEST_ASSERT_EQUAL(Action::Discard, s.poll(4100, true, false, true, kMid));  // failed attempt
+  TEST_ASSERT_EQUAL(Action::Discard, s.poll(4100, true, false, true, kMid));
   TEST_ASSERT_EQUAL_UINT32(1, s.drops());
   TEST_ASSERT_EQUAL_UINT32(1, s.connects());
   TEST_ASSERT_EQUAL_UINT32(98000, s.msSinceAck(100000));
@@ -240,7 +240,7 @@ static void test_wifi_loss_ends_a_session_the_client_still_reports_connected() {
   TEST_ASSERT_EQUAL(0, publish(s));
   TEST_ASSERT_EQUAL(Action::Discard, s.poll(100, false, true, false, kMid));
   TEST_ASSERT_FALSE(s.canPublish());
-  TEST_ASSERT_EQUAL(-1, publish(s));
+  TEST_ASSERT_EQUAL(kSkipped, publish(s));
   TEST_ASSERT_EQUAL_UINT32(1, s.skippedCount());
 
   TEST_ASSERT_EQUAL(Action::None, s.poll(5000, true, true, false, kMid));
@@ -294,7 +294,7 @@ static void test_acks_slower_than_the_interval_but_within_the_timeout_keep_the_s
   constexpr uint32_t kStep = 20000;
   static_assert(kStep < MqttSession::kAckTimeoutMs, "each ack must land within the timeout");
   for (uint32_t now = 0; now < 30 * kStep; now += kStep) {
-    if (now > 0) log.record(id);  // ack for the previous message, after the next is due
+    if (now > 0) log.record(id);
     if (pending.reconcile(log)) s.acked(now);
     TEST_ASSERT_EQUAL(Action::None, s.poll(now, true, true, false, kMid));
     TEST_ASSERT_TRUE(publish(s, true, now) >= 0);

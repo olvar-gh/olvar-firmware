@@ -2,12 +2,15 @@
 
 namespace olvar {
 
+namespace {
+
+void keepRadioAwakeForMdnsAndBroker() { WiFi.setSleep(false); }
+
+}
+
 void WifiLink::begin(const char* hostname) {
-  // The hostname is applied when the STA interface starts, so it must be set before mode().
-  WiFi.setHostname(hostname);
-  // USB powered, so no modem sleep: with it the radio only wakes for DTIM beacons, and
-  // multicast (mDNS answers) and the broker's packets wait for those or get lost.
-  WiFi.setSleep(false);
+  setHostnameBeforeStationStarts(hostname);
+  keepRadioAwakeForMdnsAndBroker();
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.onEvent([this](arduino_event_id_t e, arduino_event_info_t i) { onEvent(e, i); });
@@ -46,17 +49,13 @@ void WifiLink::loop() {
 }
 
 void WifiLink::reconnect() {
-  // reconnect() fails when the station is not started (it was stopped); begin() starts it and
-  // connects with the stored credentials.
   if (!WiFi.reconnect()) WiFi.begin();
 }
 
 void WifiLink::reset() {
   ++resets_;
-  // reconnect() disconnects first when associated. That disconnect reports ASSOC_LEAVE, which
-  // the core does not auto-reconnect on, but reconnect() has already asked to connect.
   reconnect();
   retry_ = WifiRetry(millis());
 }
 
-}  // namespace olvar
+}

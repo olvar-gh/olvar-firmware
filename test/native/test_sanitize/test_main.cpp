@@ -30,7 +30,7 @@ static void test_round_half_away_from_zero() {
   TEST_ASSERT_EQUAL_FLOAT(3.0f, roundTo(2.5f, 0));
   TEST_ASSERT_EQUAL_FLOAT(-3.0f, roundTo(-2.5f, 0));
   TEST_ASSERT_EQUAL_FLOAT(2.0f, roundTo(2.4f, 0));
-  TEST_ASSERT_EQUAL_FLOAT(0.13f, roundTo(0.125f, 2));   // 0.125 is exact in binary
+  TEST_ASSERT_EQUAL_FLOAT(0.13f, roundTo(0.125f, 2));
   TEST_ASSERT_EQUAL_FLOAT(-0.13f, roundTo(-0.125f, 2));
 }
 
@@ -43,8 +43,11 @@ static void test_round_typical_fields() {
 static void test_round_clamps_decimals_and_keeps_non_finite() {
   TEST_ASSERT_EQUAL_FLOAT(3.0f, roundTo(2.5f, -1));
   TEST_ASSERT_EQUAL_FLOAT(1.234567f, roundTo(1.2345671f, 9));
+  TEST_ASSERT_EQUAL_FLOAT(0.000001f, roundTo(0.0000014f, 6));
+  TEST_ASSERT_EQUAL_FLOAT(0.000001f, roundTo(0.0000014f, 7));
   TEST_ASSERT_TRUE(isnan(roundTo(NAN, 2)));
   TEST_ASSERT_TRUE(isinf(roundTo(INFINITY, 2)));
+  TEST_ASSERT_TRUE(roundTo(-INFINITY, 2) == -INFINITY);
 }
 
 int main(int, char**) {

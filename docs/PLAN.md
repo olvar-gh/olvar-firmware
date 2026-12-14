@@ -24,7 +24,7 @@ Research date: 2026-11-16. Every non-obvious claim links to its source.
   - Readings are dropped, not queued, while the broker is unreachable.
 - **Config and secrets:** nothing secret goes in git. Wi-Fi and MQTT settings are entered once in a captive portal and stored in NVS. MQTT is unencrypted on the LAN with a per-device username and password. For development, an optional gitignored `secrets.ini` supplies build-time defaults.
 - **Power:** USB from a 5 V phone charger. **No deep sleep.**
-- **Testing:** all logic goes in a hardware-free library `lib/olvar_core`, tested on the host with `pio test -e native` (Unity). Sensor and connectivity code are thin wrappers, checked by on-device tests (`pio test -e esp32dev`) and a bring-up checklist.
+- **Testing:** all logic goes in a hardware-free library `lib/olvar_core`, tested on the host with `pio test -e native` (Unity). Sensor and connectivity code are thin wrappers, checked by [on-device tests](../README.md#layout) and a bring-up checklist. The full on-device suite erases saved device and MQTT settings.
 
 ---
 
@@ -376,7 +376,7 @@ No hardware. The gateway reuses the fixtures and the simulator.
 - No call blocks longer than 200 ms.
 - `WIRING.md` contains §7.3–§7.4.
 
-**Verify on hardware:** `pio test -e esp32dev -f embedded/*`.
+**Verify sensors on hardware** with the [two filtered test commands in WIRING.md](WIRING.md). The full embedded suite also runs the settings tests and requires reprovisioning.
 - The scan finds 0x23, and 0x44 or 0x45 when an SHT31 is fitted.
 - SHT31: temperature 5–40 °C, RH 10–95 %. DHT11 (ASAIR): reports −20–60 °C, 5–95 %RH; indoors expect 20–60 %RH.
 - Lux is >0 under room light and ≤5 when covered.
@@ -409,11 +409,11 @@ No hardware. The gateway reuses the fixtures and the simulator.
 - `MqttLink` keeps a `skipped` counter for intervals dropped while disconnected. T7's `status` command prints it.
 - `seq` is incremented only when `publishTelemetry()` hands a message to the client, so skipped intervals don't use a number.
 - A message discarded unacknowledged on disconnect keeps its number: `seq` is never reused, because the broker may already have received it. That leaves a gap of 1 or more.
-- `publishTelemetry()` publishes at QoS 1 and returns false when not connected; it never queues while disconnected.
-- **On disconnect, any unacked telemetry is discarded.** Check whether espMqttClient keeps its outbox across reconnects; if it does, clear it. Document the result in the code.
+- `publishTelemetry()` checks the connection before publishing at QoS 1. With `EMC_ALLOW_NOT_CONNECTED_PUBLISH`, espMqttClient would queue messages while disconnected.
+- **On disconnect, any unacked telemetry is discarded.** espMqttClient keeps unacknowledged QoS 1 packets even across a clean-session reconnect, so the firmware clears the queue on disconnect and before connecting.
 - Reconnect uses `Backoff(1000, 60000)` from `loop()`, never from a callback.
 - `.local` hosts are resolved via `MDNS.queryHost`.
-- `goOffline()` publishes `offline` (≤500 ms) before a deliberate restart.
+- `goOfflineBeforeRestart()` gives the `offline` message up to 500 ms before a deliberate restart. It runs `publish()` in a separate task because the client can wait seconds for its semaphore.
 - Supervisor: no successful publish for 10 min → restart (the last stage of the recovery ladder, BRINGUP §11).
 
 **Verify on hardware + Pi:**
@@ -555,7 +555,7 @@ Calibrate with the dashboard's **Soil calibration** screen, which reads live `so
 Higher raw means drier. Typical values are about 2600–3300 dry and 1200–1800 wet.
 
 ### 7.7 Firmware updates
-USB only: plug in the Mac and run `pio run -t upload`. Settings in NVS survive an upload. Only `pio run -t erase` clears them.
+USB only: plug in the Mac and run `pio run -t upload`. Settings in NVS survive a normal firmware upload. Both `pio run -t erase` and the embedded settings tests clear the `olvar` namespace.
 
 ---
 

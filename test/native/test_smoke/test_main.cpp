@@ -1,5 +1,3 @@
-// Placeholder native test: proves the host toolchain, Unity, olvar_core and
-// ArduinoJson all build and link. Real tests arrive with T1-T3.
 #include <ArduinoJson.h>
 #include <string.h>
 #include <unity.h>

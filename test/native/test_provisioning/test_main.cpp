@@ -1,4 +1,3 @@
-// Native tests for the provisioning decision logic (docs/PLAN.md §6 T5).
 #include <string.h>
 #include <unity.h>
 
@@ -32,7 +31,7 @@ void assertFormRejected(const PortalForm& f, const char* expectInMsg) {
   TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, expectInMsg), err);
 }
 
-}  // namespace
+}
 
 void setUp() {}
 void tearDown() {}
@@ -209,14 +208,14 @@ static void test_timeout_boots_normally_only_with_wifi_and_valid_settings() {
 
 namespace {
 
-// Feeds a constant level from `from` to `to` in 10 ms steps; returns how many times it fired.
 int hold(LongPressDetector& d, bool pressed, uint32_t from, uint32_t to) {
+  constexpr uint32_t kPollMs = 10;
   int fired = 0;
-  for (uint32_t t = from; t != to; t += 10) fired += d.update(pressed, t);
+  for (uint32_t t = from; t != to; t += kPollMs) fired += d.update(pressed, t);
   return fired;
 }
 
-}  // namespace
+}
 
 static void test_long_press_fires_once_on_release() {
   LongPressDetector d;

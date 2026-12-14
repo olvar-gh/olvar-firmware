@@ -4,7 +4,6 @@
 #include "cli.h"
 #include "soil_check.h"
 
-// The pure half of src/serial_cli.cpp; its Arduino half is behind #ifdef ARDUINO.
 #include "../../../src/serial_cli.cpp"
 
 using olvar::LineReader;
@@ -125,11 +124,22 @@ static void test_soilcheck_good_sensor() {
   TEST_ASSERT_EQUAL_INT(static_cast<int>(SoilVerdict::Ok), static_cast<int>(c.verdict()));
 }
 
+static void test_soilcheck_settles_when_all_remaining_samples_are_within_30_counts_of_last() {
+  SoilCheck c;
+  c.start();
+  uint32_t t = runPhase(c, 0, SoilCheck::kAirMs, [](int) { return 3000; });
+  runPhase(c, t, SoilCheck::kWaterMs, [](int i) {
+    constexpr int samples[] = {1500, 1531, 1470, 1530};
+    return i < 4 ? samples[i] : 1500;
+  });
+  TEST_ASSERT_EQUAL_INT32(1500, c.water().last);
+  TEST_ASSERT_EQUAL_UINT32(2000, c.water().settleMs);
+}
+
 static void test_soilcheck_slow_settle_boundary() {
   SoilCheck c;
   c.start();
   uint32_t t = runPhase(c, 0, SoilCheck::kAirMs, [](int) { return 3000; });
-  // Drops 100 counts per second until sample 15 (15 s), then flat: settles exactly at the limit.
   runPhase(c, t, SoilCheck::kWaterMs, [](int i) { return 2900 - 100 * (i < 15 ? i : 15); });
   TEST_ASSERT_EQUAL_UINT32(15000, c.water().settleMs);
   TEST_ASSERT_NOT_EQUAL(static_cast<int>(SoilVerdict::Slow), static_cast<int>(c.verdict()));
@@ -204,9 +214,9 @@ static TempHumidity th(float h) {
   return r;
 }
 
-// dhtwatch reads whenever the DHT11 itself allows (2 s after the previous transaction) and
-// stops at the first read 30 s or more after start; a breath shows up as min/max.
 static void test_dhtwatch_paces_by_the_sensor_and_ends_after_30s() {
+  constexpr uint32_t kTransactionMs = 25;
+  constexpr uint32_t kPauseMs = 2000;
   DhtWatch w;
   TEST_ASSERT_FALSE(w.due(0, 0));
   w.start(1000);
@@ -219,9 +229,9 @@ static void test_dhtwatch_paces_by_the_sensor_and_ends_after_30s() {
     TEST_ASSERT_TRUE(lines < 16);
     TEST_ASSERT_EQUAL_UINT32(t - 1000, w.add(t, th(h[lines])));
     ++lines;
-    t += 2025;  // ~25 ms transaction + 2 s pause
+    t += kTransactionMs + kPauseMs;
   }
-  TEST_ASSERT_EQUAL_INT(16, lines);  // 0, 2.0, ..., 30.4 s
+  TEST_ASSERT_EQUAL_INT(16, lines);
   TEST_ASSERT_EQUAL_UINT8(16, w.reads());
   TEST_ASSERT_EQUAL_UINT8(0, w.failed());
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 5, w.humidityMin().v);
@@ -238,13 +248,13 @@ static void test_dhtwatch_counts_failures_and_restarts_clean() {
   TEST_ASSERT_EQUAL_UINT8(1, w.failed());
   w.abort();
   TEST_ASSERT_FALSE(w.active());
-  TEST_ASSERT_EQUAL_UINT32(0, w.add(4000, th(50)));  // ignored once stopped
+  TEST_ASSERT_EQUAL_UINT32(0, w.add(4000, th(50)));
   TEST_ASSERT_EQUAL_UINT8(2, w.reads());
   w.start(10000);
   TEST_ASSERT_EQUAL_UINT8(0, w.reads());
   TEST_ASSERT_FALSE(w.humidityMin().ok);
   w.add(10000, TempHumidity{});
-  TEST_ASSERT_FALSE(w.humidityMax().ok);  // no successful read yet
+  TEST_ASSERT_FALSE(w.humidityMax().ok);
 }
 
 int main() {
@@ -255,6 +265,7 @@ int main() {
   RUN_TEST(test_pump_stops_after_one_line);
   RUN_TEST(test_pump_respects_byte_budget);
   RUN_TEST(test_soilcheck_good_sensor);
+  RUN_TEST(test_soilcheck_settles_when_all_remaining_samples_are_within_30_counts_of_last);
   RUN_TEST(test_soilcheck_slow_settle_boundary);
   RUN_TEST(test_soilcheck_still_drifting_never_settles);
   RUN_TEST(test_soilcheck_skips_missed_slots);

@@ -1,5 +1,3 @@
-// Drives SerialCli through an in-memory Stream on the board: `pio test -e esp32dev -f embedded/test_serial_cli`.
-// Sensors may be unplugged; values then print as null.
 #include <Arduino.h>
 #include <unity.h>
 
@@ -84,8 +82,8 @@ void test_raw_prints_all_fields() {
   contains("humidity_pct=");
   contains("lux=");
   contains("(temp/humidity: ");
-  // With a DHT11, or no sensor at all, a second line shows the DHT11's last transaction.
-  if (climate.kind() != ClimateSensor::Kind::Sht31) {
+  const bool dht11MayBeFitted = climate.kind() != ClimateSensor::Kind::Sht31;
+  if (dht11MayBeFitted) {
     contains("dht11 ");
     contains("start_us=");
     contains("age_ms=");
@@ -103,12 +101,13 @@ void test_dhtwatch_streams_and_aborts() {
   TEST_ASSERT_TRUE(shell.dhtWatchActive());
   uint32_t t0 = millis();
   uint32_t lines = 0;
-  while (millis() - t0 < 4500) {
+  const uint32_t watchMs = 4500;
+  while (millis() - t0 < watchMs) {
     run("");
     if (io.out.indexOf("humidity_pct=") >= 0) ++lines;
     delay(10);
   }
-  TEST_ASSERT_UINT32_WITHIN(1, 2, lines);  // every 2 s
+  TEST_ASSERT_UINT32_WITHIN(1, watchMs / Dht11Throttle::kMinIntervalMs, lines);
   run("raw\n");
   contains("dhtwatch is running");
   run("q\n");
