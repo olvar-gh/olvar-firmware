@@ -130,7 +130,7 @@ The serial console runs at 115200 baud and accepts these commands:
 | Command | What it does |
 |---|---|
 | `status` | Version, IDs, Wi-Fi and MQTT state, sequence, free heap and the link record |
-| `raw` | One fresh reading of every sensor, for a wiring check |
+| `raw` | One reading of every sensor, for a wiring check (a DHT11 repeats its last read within 2 s) |
 | `soilcheck` | Guided air and water check of the soil probe with a verdict (about 2 minutes) |
 | `dhtwatch` | Reads the DHT11 every 2 s for 30 s, for a breath test |
 | `portal` | Reboot into the Wi-Fi and MQTT setup portal |
