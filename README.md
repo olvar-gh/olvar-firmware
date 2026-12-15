@@ -1,127 +1,199 @@
+<div align="center">
+
 # olvar-firmware
 
-ESP32 firmware for Olvar, a plant monitor. It reads temperature, humidity, light and soil
-moisture once a minute and publishes them over MQTT to the Olvar gateway on a Raspberry Pi.
-The design and the telemetry contract are in [docs/PLAN.md](docs/PLAN.md); what changed per
-release is in [CHANGELOG.md](CHANGELOG.md).
+ESP32 sensor firmware for Olvar, the houseplant you can talk to. Reads soil moisture, light, temperature and humidity once a minute and publishes them over MQTT.
 
-## Where it fits
+[![CI](https://github.com/olvar-gh/olvar-firmware/actions/workflows/ci.yml/badge.svg)](https://github.com/olvar-gh/olvar-firmware/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![PlatformIO 6.1.19](https://img.shields.io/badge/PlatformIO-6.1.19-F6822B?logo=platformio&logoColor=white)](https://platformio.org)
+[![espressif32 8.0.0](https://img.shields.io/badge/espressif32-8.0.0-E7352C?logo=espressif&logoColor=white)](https://github.com/platformio/platform-espressif32)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&logoColor=white)](lib/olvar_core)
 
-Olvar is three repositories:
+</div>
 
-- **olvar-firmware** (this one): the ESP32 sensor node.
-- **olvar-gateway**: Mosquitto and a bridge on a Raspberry Pi 3B that store the telemetry in a
-  hosted Supabase project, plus the database schema and the Claude-backed plant chat.
-- **olvar-dashboard**: the Expo app, deployed to Cloudflare Pages on the web and built locally
-  for iOS.
+Olvar turns a houseplant into someone you can talk to: a sensor node in the pot measures how the
+plant is doing, a backend gives it moods, a care streak and a voice, and an app lets you chat with
+it. This repository is the sensor node: firmware for an ESP32 that reads its sensors once a
+minute and hands the readings to the Olvar gateway over MQTT on your home network.
 
-The firmware only talks MQTT on the local network; it never reaches Supabase or the internet.
+## Highlights
 
-## Hardware
+- **One reading a minute.** Soil moisture, light, temperature and humidity in one small JSON
+  message with a strict [schema](docs/contract/telemetry.schema.json).
+- **Phone setup, no reflashing.** A captive Wi-Fi portal stores your network and broker settings;
+  hold BOOT for 3 seconds to change them later.
+- **Works with the parts you have.** Uses an SHT31 when one answers and falls back to a DHT11, and
+  reports which one it found.
+- **Recovers on its own.** Reconnects Wi-Fi and MQTT, remembers the broker's last good address and
+  restarts after a long outage, keeping a record of why.
+- **Honest data.** A failed read is sent as `null`, never as a stale value or NaN.
+- **Tested without a board.** The logic lives in a hardware-independent core covered by host
+  tests, and a simulator stands in for the device.
 
-- 38-pin **ESP32-WROOM-32D** dev board (PlatformIO board `esp32dev`) on an expansion board,
-  powered over USB.
-- Temperature and humidity: an **SHT31** on I2C (0x44 or 0x45), or as a fallback a **DHT11** on
-  **GPIO4**. The firmware uses whichever answers at boot and reports it in telemetry as
-  `climate_sensor`.
-- Light: a **GY-302 (BH1750)** on I2C 0x23. I2C is GPIO21 (SDA) / GPIO22 (SCL).
-- Soil: a generic **capacitive soil moisture probe** on **GPIO34** (ADC1), powered from 3V3.
+## How the pieces fit
 
-Wiring, including the DHT11 variant: [docs/WIRING.md](docs/WIRING.md).
+```mermaid
+flowchart LR
+  subgraph home [Home network]
+    fw["ESP32 sensor node<br/>olvar-firmware"] -- "MQTT, once a minute" --> gw["Raspberry Pi gateway<br/>olvar-gateway"]
+  end
+  gw -- "HTTPS" --> sb["Supabase<br/>Postgres and Edge Functions"]
+  sb <--> ai["Claude"]
+  sb <--> app["Web and iOS app<br/>olvar-dashboard"]
+  classDef current stroke-width:4px
+  class fw current
+```
+
+| Repository | Role |
+|---|---|
+| **[olvar-firmware](https://github.com/olvar-gh/olvar-firmware)** (this one) | ESP32 sensor node that publishes telemetry over MQTT |
+| [olvar-gateway](https://github.com/olvar-gh/olvar-gateway) | Raspberry Pi bridge to Supabase, the database and the plant agent that answers with Claude |
+| [olvar-dashboard](https://github.com/olvar-gh/olvar-dashboard) | Web and iOS app for chatting with the plant and logging care |
+
+The firmware only talks MQTT on the local network. It never reaches Supabase or the internet.
 
 ## Quick start
 
-1. Install PlatformIO Core 6.x (`brew install platformio`, `pipx install platformio`, or the
-   VS Code "PlatformIO IDE" extension). Native tests also need a host compiler
-   (`xcode-select --install` on macOS, `build-essential` on Debian/Ubuntu).
-2. Run the host tests and build the firmware:
+1. Install [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html)
+   and a host C++ compiler (`xcode-select --install` on macOS, `build-essential` on Linux):
+
    ```sh
-   pio test -e native
-   pio run -e esp32dev
+   pipx install platformio
    ```
-3. Flash over USB and open the serial monitor (115200 baud):
+
+2. Clone the repository and run the host tests:
+
    ```sh
+   git clone https://github.com/olvar-gh/olvar-firmware.git
+   cd olvar-firmware
+   pio test -e native
+   ```
+
+3. Build, flash over USB and open the serial monitor at 115200 baud:
+
+   ```sh
+   pio run -e esp32dev
    pio run -e esp32dev -t upload && pio device monitor
    ```
-4. Join the board's `olvar-setup-xxxxxx` Wi-Fi from a phone and enter your Wi-Fi network and the
-   broker's address: [docs/PROVISIONING.md](docs/PROVISIONING.md).
 
-## Local dev defaults (optional)
+4. Provision the board. The serial monitor prints the setup network `olvar-setup-xxxxxx` and its
+   one-time password. Join it from a phone, open `http://192.168.4.1`, pick your 2.4 GHz Wi-Fi and
+   enter the broker's address, port and the device's MQTT password. Details:
+   [PROVISIONING.md](docs/PROVISIONING.md).
 
-The build needs no secrets. Wi-Fi and MQTT settings are entered in the provisioning portal
-and stored in NVS. For dev fallbacks, copy `secrets.example.ini` to `secrets.ini` and edit it.
-`secrets.ini` is gitignored. Never commit it. Portal settings take priority over these defaults.
+> [!TIP]
+> No hardware yet? Feed a broker with realistic readings from the simulator. It needs `openssl`
+> and `mosquitto_pub`; all options are in [DEVELOPMENT.md](docs/DEVELOPMENT.md#telemetry-simulator).
+>
+> ```sh
+> HOST=localhost DEVICE=olvar-dev01 PASS="$PASS" COUNT=3 tools/sim_telemetry.sh
+> ```
 
-PlatformIO loads empty build flags from `secrets.defaults.ini` first, then applies any
-overrides from `secrets.ini`. Keep the `[secrets]` section out of `platformio.ini` because
-settings there would override both extra files.
+First time with real hardware? [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to
+telemetry arriving on the Pi, including creating the device's broker user.
+
+## Hardware
+
+| Part | Measures | Connection |
+|---|---|---|
+| ESP32-WROOM-32D, 38-pin dev board (`esp32dev`) | | USB power; status LED on GPIO2, BOOT button on GPIO0 |
+| SHT31 | Temperature, humidity | I2C at `0x44` or `0x45`, SDA GPIO21, SCL GPIO22 |
+| DHT11 (fallback when no SHT31 answers) | Temperature, humidity | GPIO4 with a 10 kΩ pull-up to 3V3 |
+| GY-302 (BH1750) | Light in lux | I2C at `0x23`, same bus |
+| Capacitive soil moisture probe | Soil moisture as a raw 12-bit ADC count | GPIO34 (ADC1) |
+
+Every sensor runs on **3V3**, never 5 V. Step-by-step wiring, the DHT11 variant and a safe check
+for cheap soil probes are in [WIRING.md](docs/WIRING.md).
 
 ## Telemetry
 
-One JSON message every 60 s on `olvar/v1/<device_id>/telemetry` (QoS 1), plus a retained
-`online`/`offline` on `olvar/v1/<device_id>/status`. The exact payload is in
-[docs/contract/telemetry.schema.json](docs/contract/telemetry.schema.json) with an example in
-[docs/contract/telemetry.example.json](docs/contract/telemetry.example.json).
+| Topic | QoS | Retained | Payload |
+|---|---|---|---|
+| `olvar/v1/<device_id>/telemetry` | 1 | No | One JSON reading every 60 s |
+| `olvar/v1/<device_id>/status` | 1 | Yes | `online`, or `offline` as the last will |
 
-### Simulate a device
+The `device_id` defaults to `olvar-` plus the last three MAC bytes and is also the MQTT client ID
+and username. The payload is defined by [telemetry.schema.json](docs/contract/telemetry.schema.json):
 
-Install `openssl` and `mosquitto_pub` (`brew install mosquitto` or `apt install mosquitto-clients`).
-Set `PASS` to a test broker password. Other local users can see it in the command line of
-`mosquitto_pub`. To publish three readings with the device ID as the MQTT username, run
-
-```sh
-HOST=localhost DEVICE=olvar-dev01 PASS="$PASS" COUNT=3 tools/sim_telemetry.sh
+```json
+{"device_id":"olvar-a1b2c3","boot_id":"9f3c07ab","seq":42,"uptime_ms":2520311,"temperature_c":23.41,"humidity_pct":51.07,"lux":312.5,"soil_raw":2210,"climate_sensor":"sht31","rssi_dbm":-61,"fw":"0.1.0+a1b2c3d"}
 ```
 
-The simulator uses port `1883` and sends a reading every 60 seconds. Set `PORT` and
-`INTERVAL` to change them. Omit `COUNT` or set it to zero to run until Ctrl-C.
-`CLIMATE` defaults to `sht31`. Use `dht11` for the fallback sensor or `none` to omit the field.
-`NULL_EVERY=n` sets the temperature to `null` on every nth reading. `REBOOT_EVERY=n`
-starts a new boot ID after each group of n readings and resets sequence and uptime.
-Both options default to zero (disabled).
+<details>
+<summary>Serial console and status LED</summary>
 
-## Layout
+The serial console runs at 115200 baud and accepts these commands:
 
-- `lib/olvar_core/`: hardware-independent logic (pure C++17, no `Arduino.h`), tested natively.
-- `src/`: Arduino adapters (sensors, Wi-Fi, MQTT, NVS, serial console, LED) and the entry point.
-- `include/pins.h`: GPIO numbers, I2C addresses, telemetry interval.
-- `test/native/`: host tests (`pio test -e native`), run in CI.
-- `test/embedded/`: on-board tests for the hardware adapters. **Running the full suite erases
-  the board's saved device ID and MQTT settings.** `pio test -e esp32dev` uploads and runs
-  `test_settings_store`, which clears the `olvar` NVS namespace. Reflash the firmware and
-  [provision the board again](docs/PROVISIONING.md) afterwards. To compile without touching
-  the board, run `pio test -e esp32dev --without-uploading --without-testing`.
-  The tests link `src/` (`test_build_src = yes`) to exercise the adapters. The
-  `#ifndef PIO_UNIT_TESTING` guard in `src/main.cpp` lets each test supply `setup()` and `loop()`.
-- `tools/sim_telemetry.sh`: MQTT telemetry simulator.
+| Command | What it does |
+|---|---|
+| `status` | Version, IDs, Wi-Fi and MQTT state, sequence, free heap and the link record |
+| `raw` | One fresh reading of every sensor, for a wiring check |
+| `soilcheck` | Guided air and water check of the soil probe with a verdict (about 2 minutes) |
+| `dhtwatch` | Reads the DHT11 every 2 s for 30 s, for a breath test |
+| `portal` | Reboot into the Wi-Fi and MQTT setup portal |
+| `reboot` | Restart the board |
+| `help` | List the commands |
 
-The firmware version is `custom_fw_version` in `platformio.ini`; `scripts/version.py`
-appends the git short hash (e.g. `0.1.0+a1b2c3d`) as `OLVAR_FW_VERSION`. The board prints it at
-boot, in `status`, and sends it as `fw` in every message.
-CI fetches the full Git history so Git can choose an unambiguous short hash.
-Builds without Git use the bare version. Exact ESP32 platform and library pins keep
-local and CI builds on the same versions and prevent unexpected upgrades.
+The status LED blinks slowly without Wi-Fi, fast without MQTT, and flashes once per message sent.
 
-## Repository rules
+</details>
 
-Keep code and configuration comment-free. Express intent through names, types and small
-functions. Enforce constraints with types, tests or CI. Put setup notes in documentation
-and change history in commits or pull requests. The only explanatory comment allowed is
-a short note about an unavoidable external quirk. Keep necessary shebangs and narrowly
-scoped tool directives. Run `python -m unittest` and `python scripts/check_no_comments.py`
-to test the checker and scan tracked files. CI rejects unclassified files, checks code and
-configuration, parses JSON strictly and exempts Markdown, `LICENSE` and listed image formats.
-The checker treats `#` in shell, YAML, ignore and INI files and `;` in INI files as potential
-comments, even inside quotes.
+> [!NOTE]
+> Firmware updates are over USB only (no OTA), and MQTT is unencrypted on the LAN with one password
+> per device. Soil calibration lives in the dashboard; the firmware sends only `soil_raw`.
 
-Do not use em dashes (U+2014) or middle dots (U+00B7) in tracked text, commit messages
-and pull request titles and descriptions.
+## Development
 
-## Bring-up
+CI runs these checks on every push and pull request:
 
-First time with real hardware: follow [docs/BRINGUP.md](docs/BRINGUP.md), from the wiring check to
-seeing telemetry arrive on the Pi.
+```sh
+python -m unittest
+python scripts/check_no_comments.py
+bash -n tools/sim_telemetry.sh
+pio test -e native
+pio run -e esp32dev
+```
+
+It also validates the example payload against the schema and rejects em dashes and middle dots;
+[DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) has the full list, local defaults and version stamping.
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| [`lib/olvar_core/`](lib/olvar_core) | Hardware-independent C++17 logic, tested on the host |
+| [`src/`](src) | Arduino adapters for sensors, Wi-Fi, MQTT, settings, console and LED |
+| [`include/pins.h`](include/pins.h) | GPIO numbers, I2C addresses and the telemetry interval |
+| [`test/`](test) | Host tests in `native/`, on-board tests in `embedded/` |
+| [`tools/sim_telemetry.sh`](tools/sim_telemetry.sh) | Telemetry simulator |
+
+> [!WARNING]
+> The on-board test suite (`pio test -e esp32dev`) **erases the saved device ID and MQTT
+> settings**. Reflash and [provision the board again](docs/PROVISIONING.md) afterwards, or run only
+> the wiring tests described in [DEVELOPMENT.md](docs/DEVELOPMENT.md#on-board-tests).
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [BRINGUP.md](docs/BRINGUP.md) | From a bare board to telemetry on the Pi, step by step |
+| [WIRING.md](docs/WIRING.md) | Wiring, the DHT11 variant and the soil probe check |
+| [PROVISIONING.md](docs/PROVISIONING.md) | Setup portal, stored settings and starting over |
+| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, checks, simulator and repository rules |
+| [PLAN.md](docs/PLAN.md) | Design, research and decisions |
+| [docs/contract/](docs/contract/telemetry.schema.json) | Telemetry schema and [example](docs/contract/telemetry.example.json) |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
+
+## Project status and contributing
+
+Olvar is a personal project built around one plant. It is not a general release, but everything you
+need to build your own is public in these three repositories. Build one, open an issue when
+something is unclear or broken, and send pull requests.
+
+Code and configuration stay comment-free, and no tracked text uses em dashes or middle dots.
+The full rules are in [DEVELOPMENT.md](docs/DEVELOPMENT.md#repository-rules).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
