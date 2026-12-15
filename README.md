@@ -12,10 +12,10 @@ ESP32 sensor firmware for Olvar, the houseplant you can talk to. Reads soil mois
 
 </div>
 
-Olvar turns a houseplant into someone you can talk to: a sensor node in the pot measures how the
-plant is doing, a backend gives it moods, a care streak and a voice, and an app lets you chat with
-it. This repository is the sensor node: firmware for an ESP32 that reads its sensors once a
-minute and hands the readings to the Olvar gateway over MQTT on your home network.
+Olvar turns a houseplant into someone you can talk to: a sensor node in the pot measures how it is
+doing, a backend gives it moods, a care streak and a voice that checks in on its own and, when
+configured, sends notifications, and an app lets you chat with it and log care. This repository is
+the sensor node: ESP32 firmware that reads its sensors once a minute and publishes over MQTT.
 
 ## Highlights
 
@@ -47,9 +47,9 @@ flowchart LR
 
 | Repository | Role |
 |---|---|
-| **[olvar-firmware](https://github.com/olvar-gh/olvar-firmware)** (this one) | ESP32 sensor node that publishes telemetry over MQTT |
-| [olvar-gateway](https://github.com/olvar-gh/olvar-gateway) | Raspberry Pi bridge to Supabase, the database and the plant agent that answers with Claude |
-| [olvar-dashboard](https://github.com/olvar-gh/olvar-dashboard) | Web and iOS app for chatting with the plant and logging care |
+| **olvar-firmware** (this repository) | ESP32 sensor node that reads soil, light, temperature and humidity and publishes them over MQTT |
+| [olvar-gateway](https://github.com/olvar-gh/olvar-gateway) | Raspberry Pi bridge into Supabase, plus the backend: schema, moods, care streak and the plant agent that answers with Claude, checks in and sends push |
+| [olvar-dashboard](https://github.com/olvar-gh/olvar-dashboard) | Expo app for desktop web and iOS: the conversation, widgets, care logging and notifications |
 
 The firmware only talks MQTT on the local network. It never reaches Supabase or the internet.
 
@@ -83,15 +83,17 @@ The firmware only talks MQTT on the local network. It never reaches Supabase or 
    [PROVISIONING.md](docs/PROVISIONING.md).
 
 > [!TIP]
-> No hardware yet? Feed a broker with realistic readings from the simulator. It needs `openssl`
-> and `mosquitto_pub`; all options are in [DEVELOPMENT.md](docs/DEVELOPMENT.md#telemetry-simulator).
+> No hardware yet? Start the dev broker from a clone of
+> [olvar-gateway](https://github.com/olvar-gh/olvar-gateway#quick-start)
+> (`docker compose -f dev/compose.yml up -d`). It accepts the seeded device `olvar-a1b2c3` with the
+> test password `olvar-dev`. With `openssl` and `mosquitto_pub` installed, the simulator then
+> publishes three readings two seconds apart ([options](docs/DEVELOPMENT.md#telemetry-simulator)):
 >
 > ```sh
-> HOST=localhost DEVICE=olvar-dev01 PASS="$PASS" COUNT=3 tools/sim_telemetry.sh
+> HOST=localhost DEVICE=olvar-a1b2c3 PASS=olvar-dev INTERVAL=2 COUNT=3 tools/sim_telemetry.sh
 > ```
 
-First time with real hardware? [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to
-telemetry arriving on the Pi, including creating the device's broker user.
+With real hardware, [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to telemetry on the Pi.
 
 ## Hardware
 
@@ -145,7 +147,7 @@ The status LED blinks slowly without Wi-Fi, fast without MQTT, and flashes once 
 
 ## Development
 
-CI runs these checks on every push and pull request:
+CI runs these checks on pushes to `main` and on pull requests:
 
 ```sh
 python -m unittest
@@ -155,8 +157,7 @@ pio test -e native
 pio run -e esp32dev
 ```
 
-It also validates the example payload against the schema and rejects em dashes and middle dots;
-[DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) has the full list, local defaults and version stamping.
+It also validates the example payload and rejects em dashes and middle dots; [DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) has the full list.
 
 ### Layout
 
@@ -180,7 +181,7 @@ It also validates the example payload against the schema and rejects em dashes a
 | [BRINGUP.md](docs/BRINGUP.md) | From a bare board to telemetry on the Pi, step by step |
 | [WIRING.md](docs/WIRING.md) | Wiring, the DHT11 variant and the soil probe check |
 | [PROVISIONING.md](docs/PROVISIONING.md) | Setup portal, stored settings and starting over |
-| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, checks, simulator and repository rules |
+| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, checks, local defaults, version stamping, simulator and repository rules |
 | [PLAN.md](docs/PLAN.md) | Design, research and decisions |
 | [docs/contract/](docs/contract/telemetry.schema.json) | Telemetry schema and [example](docs/contract/telemetry.example.json) |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |

@@ -124,12 +124,19 @@ telemetry message. Builds outside a Git checkout use the bare version. Release h
 app can be developed without hardware. It needs `openssl` and `mosquitto_pub`
 (`brew install mosquitto` or `apt install mosquitto-clients`).
 
-Set `PASS` to a test broker password. Other local users can see it in the command line of
-`mosquitto_pub`. To publish three readings with the device ID as the MQTT username:
+`HOST`, `DEVICE` and `PASS` are required, and the broker must know the device ID as an MQTT user
+with that password. The simplest broker is the dev broker of
+[olvar-gateway](https://github.com/olvar-gh/olvar-gateway#quick-start): from a clone of that repository,
+`docker compose -f dev/compose.yml up -d` starts Mosquitto on `127.0.0.1:1883` with the seeded device
+`olvar-a1b2c3` and the test password `olvar-dev` (its `dev/compose.yml` lists every dev user). Use
+only test passwords here, because other local users can see `PASS` in the command line of
+`mosquitto_pub`. To publish three readings two seconds apart:
 
 ```sh
-HOST=localhost DEVICE=olvar-dev01 PASS="$PASS" COUNT=3 tools/sim_telemetry.sh
+HOST=localhost DEVICE=olvar-a1b2c3 PASS=olvar-dev INTERVAL=2 COUNT=3 tools/sim_telemetry.sh
 ```
+
+On a real Pi, create the device's broker user first as [BRINGUP.md](BRINGUP.md#3-create-the-devices-broker-user-on-the-pi) describes.
 
 | Variable | Default | Meaning |
 |---|---|---|
