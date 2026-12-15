@@ -45,7 +45,7 @@ and every pull request. Run them locally before you open a pull request:
 ```sh
 python -m unittest
 python scripts/check_no_comments.py
-! git grep -I -n -e "$(printf '\342\200\224')" -e "$(printf '\302\267')"
+if git grep -I -n -e "$(printf '\342\200\224')" -e "$(printf '\302\267')"; then false; else test $? -eq 1; fi
 pip install jsonschema==4.23.0
 python -c "import json, jsonschema as j; s = json.load(open('docs/contract/telemetry.schema.json')); j.Draft202012Validator.check_schema(s); j.Draft202012Validator(s).validate(json.load(open('docs/contract/telemetry.example.json')))"
 bash -n tools/sim_telemetry.sh

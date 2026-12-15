@@ -105,8 +105,7 @@ With real hardware, [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to
 | GY-302 (BH1750) | Light in lux | I2C at `0x23`, same bus |
 | Capacitive soil moisture probe | Soil moisture as a raw 12-bit ADC count | GPIO34 (ADC1) |
 
-Every sensor runs on **3V3**, never 5 V. Step-by-step wiring, the DHT11 variant and a safe check
-for cheap soil probes are in [WIRING.md](docs/WIRING.md).
+Every sensor runs on **3V3**, never 5 V. Wiring, the DHT11 variant and a soil probe check: [WIRING.md](docs/WIRING.md).
 
 ## Telemetry
 
@@ -147,17 +146,18 @@ The status LED blinks slowly without Wi-Fi, fast without MQTT, and flashes once 
 
 ## Development
 
-CI runs these checks on pushes to `main` and on pull requests:
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs these checks in this order on pushes to `main` and on pull requests; [DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) explains each one:
 
 ```sh
 python -m unittest
 python scripts/check_no_comments.py
+if git grep -I -n -e "$(printf '\342\200\224')" -e "$(printf '\302\267')"; then false; else test $? -eq 1; fi
+pip install jsonschema==4.23.0
+python -c "import json, jsonschema as j; s = json.load(open('docs/contract/telemetry.schema.json')); j.Draft202012Validator.check_schema(s); j.Draft202012Validator(s).validate(json.load(open('docs/contract/telemetry.example.json')))"
 bash -n tools/sim_telemetry.sh
 pio test -e native
 pio run -e esp32dev
 ```
-
-It also validates the example payload and rejects em dashes and middle dots; [DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) has the full list.
 
 ### Layout
 
