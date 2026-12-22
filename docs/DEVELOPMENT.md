@@ -156,11 +156,17 @@ retained `offline` when it exits or is interrupted.
 
 ## Repository rules
 
-- Keep code and configuration comment-free. Express intent through names, types and small
-  functions, and enforce constraints with types, tests or CI.
+- No comments in code or configuration. Allowed are tool directives, shebangs, one label line per
+  value in example env files, generator headers, and a short comment about something that cannot
+  be changed (external API quirk, platform bug, third-party behaviour).
+- In this repository `scripts/check_no_comments.py` enforces a narrower set, and CI fails on any
+  other comment: it accepts only a shebang on the first line of a Python or shell script and the
+  tool directives `// NOLINT(...)`, `// clang-format off` and `// clang-format on` in C and C++,
+  `# noqa: CODE` and `# type: ignore[code]` in Python, and `# shellcheck disable=SCnnnn` in shell.
+  Put any other note in documentation.
+- Express intent through names, types and small functions, and enforce constraints with types,
+  tests or CI.
 - Put setup notes in documentation and change history in commits or pull requests.
-- The only explanatory comment allowed is a short note about an unavoidable external quirk. Keep
-  necessary shebangs and narrowly scoped tool directives.
 - Run `python -m unittest` and `python scripts/check_no_comments.py` to test the checker and scan
   tracked files. CI rejects unclassified files, checks code and configuration, parses JSON strictly
   and exempts Markdown, `LICENSE` and the listed image formats (`.png`, `.jpg`, `.jpeg`, `.gif`,
