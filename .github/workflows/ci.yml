@@ -55,5 +55,7 @@ jobs:
         run: bash -n tools/sim_telemetry.sh
       - name: Native tests
         run: pio test -e native
+      - name: On-board tests compile
+        run: pio test -e esp32dev --without-uploading --without-testing
       - name: Firmware build
         run: pio run -e esp32dev

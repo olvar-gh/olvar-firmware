@@ -28,7 +28,7 @@ unexpected upgrades.
 | `src/` | Arduino adapters (sensors, Wi-Fi, MQTT, NVS settings store, provisioning portal, serial console, status LED) and the entry point `src/main.cpp`. |
 | `include/pins.h` | GPIO numbers, I2C addresses and the telemetry interval `OLVAR_INTERVAL_S` (60 s). |
 | `test/native/` | Host tests, run with `pio test -e native` and in CI. |
-| `test/embedded/` | On-board tests for the hardware adapters, run with `pio test -e esp32dev`. |
+| `test/embedded/` | On-board tests for the hardware adapters, run with `pio test -e esp32dev` and compiled in CI. |
 | `docs/contract/` | Telemetry JSON schema and an example payload. |
 | `scripts/` | `version.py` (build version stamp) and `check_no_comments.py` with its tests. |
 | `tools/sim_telemetry.sh` | MQTT telemetry simulator. |
@@ -50,6 +50,7 @@ pip install jsonschema==4.23.0
 python -c "import json, jsonschema as j; s = json.load(open('docs/contract/telemetry.schema.json')); j.Draft202012Validator.check_schema(s); j.Draft202012Validator(s).validate(json.load(open('docs/contract/telemetry.example.json')))"
 bash -n tools/sim_telemetry.sh
 pio test -e native
+pio test -e esp32dev --without-uploading --without-testing
 pio run -e esp32dev
 ```
 
@@ -61,6 +62,7 @@ pio run -e esp32dev
 | `jsonschema` | The schema is valid Draft 2020-12 and the example payload matches it. |
 | `bash -n` | The simulator script parses. |
 | `pio test -e native` | All host tests of `lib/olvar_core` and the adapter logic pass. |
+| `pio test -e esp32dev --without-uploading --without-testing` | Every on-board test suite compiles and links for the ESP32 without a board. |
 | `pio run -e esp32dev` | The firmware builds. |
 
 CI fetches the full Git history (`fetch-depth: 0`) so Git can choose an unambiguous short hash
