@@ -156,6 +156,7 @@ pip install jsonschema==4.23.0
 python -c "import json, jsonschema as j; s = json.load(open('docs/contract/telemetry.schema.json')); j.Draft202012Validator.check_schema(s); j.Draft202012Validator(s).validate(json.load(open('docs/contract/telemetry.example.json')))"
 bash -n tools/sim_telemetry.sh
 pio test -e native
+pio test -e esp32dev --without-uploading --without-testing
 pio run -e esp32dev
 ```
 
