@@ -7,6 +7,7 @@ appends the git short hash (`0.1.0+a1b2c3d`).
 
 - Moved setup notes to the README and added native tests for firmware constraints.
   CI now checks for code comments, em dashes and middle dots.
+- CI now compiles the on-board tests without a board.
 
 ## 0.1.0
 
