@@ -171,6 +171,12 @@ pio run -e esp32dev
 > The on-board test suite (`pio test -e esp32dev`) **erases the saved device ID and MQTT
 > settings**. Reflash and provision the board again afterwards, or run only the wiring tests.
 
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/contract/](docs/contract/telemetry.schema.json) | Telemetry schema and [example](docs/contract/telemetry.example.json) |
+
 ## Project status and contributing
 
 Olvar is a personal project built around one plant. It is not a general release, but everything you
