@@ -81,7 +81,7 @@ void App::setup() {
   rtcRecord = newBootRecord(previousBootRecordValid_ ? &previousBootRecord_ : nullptr, esp_reset_reason());
   Serial.printf("reset reason %s\n", resetReasonName(rtcRecord.resetReason));
   if (previousBootRecordValid_) {
-    Serial.println("previous boot (see BRINGUP.md, 'Reading the link record'):");
+    Serial.println("previous boot:");
     printLinkRecord(previousBootRecord_, "  ", linkStatusText_, sizeof linkStatusText_);
     Serial.print(linkStatusText_);
   }
