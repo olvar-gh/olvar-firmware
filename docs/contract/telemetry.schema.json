@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/olvar-gh/olvar-firmware/docs/contract/telemetry.schema.json",
   "title": "Olvar telemetry v1 (firmware output)",
-  "description": "Payload the ESP32 publishes to olvar/v1/<device_id>/telemetry (QoS 1, not retained, every 60 s). Describes exactly what the firmware emits; consumers should still ignore unknown keys. See docs/PLAN.md §4.1. Dedup key is (device_id, boot_id, seq). NaN/Infinity are never sent.",
+  "description": "Payload the ESP32 publishes to olvar/v1/<device_id>/telemetry (QoS 1, not retained, every 60 s). Describes exactly what the firmware emits; consumers should still ignore unknown keys. Dedup key is (device_id, boot_id, seq). NaN/Infinity are never sent.",
   "type": "object",
   "additionalProperties": false,
   "required": ["device_id", "boot_id", "seq", "uptime_ms", "temperature_c", "humidity_pct", "lux", "soil_raw", "fw"],

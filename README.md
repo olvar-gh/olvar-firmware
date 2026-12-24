@@ -79,21 +79,18 @@ The firmware only talks MQTT on the local network. It never reaches Supabase or 
 
 4. Provision the board. The serial monitor prints the setup network `olvar-setup-xxxxxx` and its
    one-time password. Join it from a phone, open `http://192.168.4.1`, pick your 2.4 GHz Wi-Fi and
-   enter the broker's address, port and the device's MQTT password. Details:
-   [PROVISIONING.md](docs/PROVISIONING.md).
+   enter the broker's address, port and the device's MQTT password.
 
 > [!TIP]
 > No hardware yet? Start the dev broker from a clone of
 > [olvar-gateway](https://github.com/olvar-gh/olvar-gateway#quick-start)
 > (`docker compose -f dev/compose.yml up -d`). It accepts the seeded device `olvar-a1b2c3` with the
 > test password `olvar-dev`. With `openssl` and `mosquitto_pub` installed, the simulator then
-> publishes three readings two seconds apart ([options](docs/DEVELOPMENT.md#telemetry-simulator)):
+> publishes three readings two seconds apart:
 >
 > ```sh
 > HOST=localhost DEVICE=olvar-a1b2c3 PASS=olvar-dev INTERVAL=2 COUNT=3 tools/sim_telemetry.sh
 > ```
-
-With real hardware, [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to telemetry on the Pi.
 
 ## Hardware
 
@@ -105,7 +102,7 @@ With real hardware, [BRINGUP.md](docs/BRINGUP.md) walks from the wiring check to
 | GY-302 (BH1750) | Light in lux | I2C at `0x23`, same bus |
 | Capacitive soil moisture probe | Soil moisture as a raw 12-bit ADC count | GPIO34 (ADC1) |
 
-Every sensor runs on **3V3**, never 5 V. Wiring, the DHT11 variant and a soil probe check: [WIRING.md](docs/WIRING.md).
+Every sensor runs on **3V3**, never 5 V.
 
 ## Telemetry
 
@@ -146,7 +143,7 @@ The status LED blinks slowly without Wi-Fi, fast without MQTT, and flashes once 
 
 ## Development
 
-CI ([`ci.yml`](.github/workflows/ci.yml)) runs these checks in this order on pushes to `main` and on pull requests; [DEVELOPMENT.md](docs/DEVELOPMENT.md#checks) explains each one:
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs these checks in this order on pushes to `main` and on pull requests:
 
 ```sh
 python -m unittest
@@ -172,20 +169,7 @@ pio run -e esp32dev
 
 > [!WARNING]
 > The on-board test suite (`pio test -e esp32dev`) **erases the saved device ID and MQTT
-> settings**. Reflash and [provision the board again](docs/PROVISIONING.md) afterwards, or run only
-> the wiring tests described in [DEVELOPMENT.md](docs/DEVELOPMENT.md#on-board-tests).
-
-## Documentation
-
-| Document | Contents |
-|---|---|
-| [BRINGUP.md](docs/BRINGUP.md) | From a bare board to telemetry on the Pi, step by step |
-| [WIRING.md](docs/WIRING.md) | Wiring, the DHT11 variant and the soil probe check |
-| [PROVISIONING.md](docs/PROVISIONING.md) | Setup portal, stored settings and starting over |
-| [DEVELOPMENT.md](docs/DEVELOPMENT.md) | Toolchain, layout, checks, local defaults, version stamping, simulator and repository rules |
-| [PLAN.md](docs/PLAN.md) | Design, research and decisions |
-| [docs/contract/](docs/contract/telemetry.schema.json) | Telemetry schema and [example](docs/contract/telemetry.example.json) |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
+> settings**. Reflash and provision the board again afterwards, or run only the wiring tests.
 
 ## Project status and contributing
 
@@ -194,7 +178,6 @@ need to build your own is public in these three repositories. Build one, open an
 something is unclear or broken, and send pull requests.
 
 Code and configuration stay comment-free, and no tracked text uses em dashes or middle dots.
-The full rules are in [DEVELOPMENT.md](docs/DEVELOPMENT.md#repository-rules).
 
 ## License
 
